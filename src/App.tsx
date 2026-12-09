@@ -168,6 +168,22 @@ export default function App() {
     [],
   );
 
+  const reportFirestoreFailure = useCallback(
+    (err: unknown, op: OperationType, path: string | null, title: string) => {
+      try {
+        handleFirestoreError(err, op, path);
+      } catch {
+        // Structured JSON error already logged by handleFirestoreError
+      }
+      pushToast(
+        title,
+        'Gagal menyimpan ke server. Pastikan koneksi stabil dan akun Google Anda terverifikasi.',
+        'danger',
+      );
+    },
+    [pushToast],
+  );
+
   const triggerBrowserPush = useCallback((title: string, body: string) => {
     if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
       try {
@@ -400,9 +416,13 @@ export default function App() {
         ? query(collection(db, 'dues_payments'), limit(50))
         : query(collection(db, 'dues_payments'), where('uid', '==', user.uid), limit(50));
 
-      const compQ = isAdmin
+      const compPublicQ = isAdmin
         ? query(collection(db, 'complaints'), limit(50))
         : query(collection(db, 'complaints'), where('isPublic', '==', true), limit(50));
+
+      const compMineQ = isAdmin
+        ? null
+        : query(collection(db, 'complaints'), where('reporterUid', '==', user.uid), limit(50));
 
       const guestQ = isAdmin
         ? query(collection(db, 'guestbook_entries'), limit(50))
@@ -416,13 +436,22 @@ export default function App() {
         ? query(collection(db, 'cloud_backups'), limit(20))
         : query(collection(db, 'cloud_backups'), where('createdByUid', '==', user.uid), limit(20));
 
-      const [duesSnap, compSnap, guestSnap, logSnap, bkpSnap] = await Promise.all([
+      const [duesSnap, compPublicSnap, compMineSnap, guestSnap, logSnap, bkpSnap] = await Promise.all([
         getDocs(duesQ),
-        getDocs(compQ),
+        getDocs(compPublicQ),
+        compMineQ ? getDocs(compMineQ) : Promise.resolve(null),
         getDocs(guestQ),
         getDocs(logQ),
         getDocs(bkpQ),
       ]);
+
+      const mergedComplaintsMap = new Map<string, Complaint>();
+      compPublicSnap.docs.forEach((d) => {
+        mergedComplaintsMap.set(d.id, { id: d.id, ...d.data() } as Complaint);
+      });
+      compMineSnap?.docs.forEach((d) => {
+        mergedComplaintsMap.set(d.id, { id: d.id, ...d.data() } as Complaint);
+      });
 
       setDuesPayments(
         duesSnap.docs
@@ -430,9 +459,9 @@ export default function App() {
           .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime()),
       );
       setComplaints(
-        compSnap.docs
-          .map((d) => ({ id: d.id, ...d.data() } as Complaint))
-          .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime()),
+        Array.from(mergedComplaintsMap.values()).sort(
+          (a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime(),
+        ),
       );
       setGuestbookEntries(
         guestSnap.docs
@@ -558,7 +587,11 @@ export default function App() {
           ...prev,
         ]);
       } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, `activity_logs/${id}`);
+        try {
+          handleFirestoreError(err, OperationType.CREATE, `activity_logs/${id}`);
+        } catch {
+          // Non-blocking audit log error
+        }
       }
     },
     [user, profile],
@@ -612,7 +645,7 @@ export default function App() {
         await recordActivityLog('backup', `Backup cloud (${mode}) berhasil`, `Checksum: ${checksum}`);
         pushToast('Backup Cloud Berhasil', `Snapshot ${checksum} tersimpan aman.`, 'success');
       } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, `cloud_backups/${backupId}`);
+        reportFirestoreFailure(err, OperationType.CREATE, `cloud_backups/${backupId}`, 'Gagal Backup Cloud');
       }
     },
     [
@@ -628,6 +661,7 @@ export default function App() {
       guestbookEntries.length,
       recordActivityLog,
       pushToast,
+      reportFirestoreFailure,
     ],
   );
 
@@ -636,7 +670,7 @@ export default function App() {
     const timer = setInterval(() => {
       setNextBackupMinutes((prev) => {
         if (prev <= 1) {
-          handleRunBackupNow('otomatis');
+          void handleRunBackupNow('otomatis');
           return 15;
         }
         return prev - 1;
@@ -828,7 +862,7 @@ export default function App() {
       await recordActivityLog('pengumuman', 'Inisialisasi data awal portal RT 32', 'Data komunitas siap digunakan.');
       pushToast('Data RT 32 Siap', 'Data awal lingkungan berhasil disimpan ke Firestore.', 'success');
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'seed_initial_data');
+      reportFirestoreFailure(err, OperationType.WRITE, 'seed_initial_data', 'Gagal Inisialisasi Data');
     }
   };
 
@@ -837,8 +871,8 @@ export default function App() {
     content: string;
     priority: AnnouncementPriority;
     dispatchWhatsApp: boolean;
-  }) => {
-    if (!user || !isAdmin) return;
+  }): Promise<boolean> => {
+    if (!user || !isAdmin) return false;
     const id = generateSafeId('ann');
     const authorName = clampText(profile?.displayName || 'Pengurus RT 32', 80);
     try {
@@ -856,8 +890,10 @@ export default function App() {
       });
       await recordActivityLog('pengumuman', `Menerbitkan pengumuman: ${data.title}`);
       pushToast('Pengumuman Terbit', 'Notifikasi push instan dikirim ke warga.', 'success');
+      return true;
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `announcements/${id}`);
+      reportFirestoreFailure(err, OperationType.CREATE, `announcements/${id}`, 'Gagal Menerbitkan Pengumuman');
+      return false;
     }
   };
 
@@ -868,8 +904,8 @@ export default function App() {
     eventDate: string;
     eventTime: string;
     category: ActivityCategory;
-  }) => {
-    if (!user || !isAdmin) return;
+  }): Promise<boolean> => {
+    if (!user || !isAdmin) return false;
     const id = generateSafeId('act');
     const organizerName = clampText(profile?.displayName || 'Pengurus RT 32', 80);
     try {
@@ -889,8 +925,10 @@ export default function App() {
       await loadPublicCollections();
       await recordActivityLog('pengumuman', `Menjadwalkan kegiatan: ${data.title}`, `${data.eventDate} · ${data.location}`);
       pushToast('Kegiatan Ditambahkan', data.title, 'success');
+      return true;
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `activities/${id}`);
+      reportFirestoreFailure(err, OperationType.CREATE, `activities/${id}`, 'Gagal Menambah Kegiatan');
+      return false;
     }
   };
 
@@ -901,8 +939,8 @@ export default function App() {
     phone: string;
     whatsapp: string;
     availableHours: string;
-  }) => {
-    if (!user || !isAdmin) return;
+  }): Promise<boolean> => {
+    if (!user || !isAdmin) return false;
     const id = generateSafeId('cnt');
     try {
       await setDoc(doc(db, 'emergency_contacts', id), {
@@ -917,8 +955,10 @@ export default function App() {
       });
       await loadPublicCollections();
       pushToast('Kontak Darurat Ditambahkan', data.name, 'success');
+      return true;
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `emergency_contacts/${id}`);
+      reportFirestoreFailure(err, OperationType.CREATE, `emergency_contacts/${id}`, 'Gagal Menambah Kontak');
+      return false;
     }
   };
 
@@ -955,7 +995,8 @@ export default function App() {
       pushToast('Pembayaran Terkirim', `Kode referensi ${referenceCode} menunggu verifikasi.`, 'success');
       return referenceCode;
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `dues_payments/${id}`);
+      reportFirestoreFailure(err, OperationType.CREATE, `dues_payments/${id}`, 'Gagal Mengirim Pembayaran');
+      return '';
     }
   };
 
@@ -1000,7 +1041,7 @@ export default function App() {
         decision === 'verified' ? 'success' : 'warning',
       );
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `dues_payments/${payment.id}`);
+      reportFirestoreFailure(err, OperationType.UPDATE, `dues_payments/${payment.id}`, 'Gagal Verifikasi Iuran');
     }
   };
 
@@ -1011,8 +1052,8 @@ export default function App() {
     description: string;
     amount: number;
     month: string;
-  }) => {
-    if (!user || !isAdmin) return;
+  }): Promise<boolean> => {
+    if (!user || !isAdmin) return false;
     const id = generateSafeId('tx');
     const recordedByName = clampText(profile?.displayName || 'Bendahara RT 32', 80);
     try {
@@ -1032,8 +1073,10 @@ export default function App() {
       await loadPublicCollections();
       await recordActivityLog('kas', `Mencatat ${data.type === 'income' ? 'pemasukan' : 'pengeluaran'}: ${data.title}`);
       pushToast('Kas Diperbarui', 'Transaksi tercatat di laporan real-time.', 'success');
+      return true;
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `cash_transactions/${id}`);
+      reportFirestoreFailure(err, OperationType.CREATE, `cash_transactions/${id}`, 'Gagal Mencatat Kas');
+      return false;
     }
   };
 
@@ -1044,8 +1087,8 @@ export default function App() {
     location: string;
     isPublic: boolean;
     notifyWhatsApp: boolean;
-  }) => {
-    if (!user) return;
+  }): Promise<boolean> => {
+    if (!user) return false;
     const id = generateSafeId('cmp');
     const reporterName = clampText(profile?.displayName || user.displayName || 'Warga RT 32', 80);
     const houseBlock = clampText(profile?.houseBlock || 'Blok A-01', 32);
@@ -1068,8 +1111,10 @@ export default function App() {
       await loadPrivateCollections();
       await recordActivityLog('pengaduan', `Mengirim pengaduan: ${data.title}`, data.location);
       pushToast('Pengaduan Diterima', 'Laporan lingkungan Anda telah masuk ke sistem RT 32.', 'success');
+      return true;
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `complaints/${id}`);
+      reportFirestoreFailure(err, OperationType.CREATE, `complaints/${id}`, 'Gagal Mengirim Pengaduan');
+      return false;
     }
   };
 
@@ -1089,24 +1134,24 @@ export default function App() {
       await recordActivityLog('pengaduan', `Memperbarui status pengaduan menjadi ${status}`);
       pushToast('Status Diperbarui', `Pengaduan kini berstatus ${status}.`, 'success');
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `complaints/${complaintId}`);
+      reportFirestoreFailure(err, OperationType.UPDATE, `complaints/${complaintId}`, 'Gagal Memperbarui Pengaduan');
     }
   };
 
   const handleEscalateComplaintToPoll = async (complaint: Complaint) => {
     if (!user || !isAdmin) return;
-    await handleCreatePoll({
+    const ok = await handleCreatePoll({
       question: `Tindak Lanjut Pengaduan: ${complaint.title}`,
       description: `Lokasi: ${complaint.location}. ${complaint.description.slice(0, 220)}`,
       options: ['Segera Perbaiki dengan Dana Kas RT', 'Jadwalkan Kerja Bakti Warga', 'Tunda ke Periode Berikutnya'],
       deadline: 'Akhir Bulan Ini',
     });
-    setActiveTab('forum');
+    if (ok) setActiveTab('forum');
   };
 
   const handleRecordRepairExpense = async (complaint: Complaint, amount: number) => {
     if (!user || !isAdmin) return;
-    await handleAddCashTransaction({
+    const ok = await handleAddCashTransaction({
       type: 'expense',
       category: 'fasilitas',
       title: `Perbaikan: ${complaint.title}`,
@@ -1114,15 +1159,17 @@ export default function App() {
       amount,
       month: getCurrentMonthKey(),
     });
-    await handleUpdateComplaint(
-      complaint.id,
-      'selesai',
-      `Biaya penanganan sebesar Rp ${amount.toLocaleString('id-ID')} telah dicatat di Buku Kas RT.`,
-    );
+    if (ok) {
+      await handleUpdateComplaint(
+        complaint.id,
+        'selesai',
+        `Biaya penanganan sebesar Rp ${amount.toLocaleString('id-ID')} telah dicatat di Buku Kas RT.`,
+      );
+    }
   };
 
-  const handleTriggerPanic = async (type: EmergencyType, message: string) => {
-    if (!user) return;
+  const handleTriggerPanic = async (type: EmergencyType, message: string): Promise<boolean> => {
+    if (!user) return false;
     const id = generateSafeId('sos');
     const reporterName = clampText(profile?.displayName || user.displayName || 'Warga RT 32', 80);
     const houseBlock = clampText(profile?.houseBlock || 'Blok A-01', 32);
@@ -1142,8 +1189,10 @@ export default function App() {
       await recordActivityLog('panik', `Sinyal Panik Darurat (${type.toUpperCase()})`, `${reporterName} · ${houseBlock}`);
       triggerBrowserPush('DARURAT PANIK RT 32', `${reporterName} (${houseBlock}) — ${type.toUpperCase()}`);
       pushToast('Sinyal Panik Terkirim!', 'Pengurus RT & Pos Kamling menerima peringatan darurat.', 'danger');
+      return true;
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `panic_alerts/${id}`);
+      reportFirestoreFailure(err, OperationType.CREATE, `panic_alerts/${id}`, 'Gagal Mengirim Sinyal Panik');
+      return false;
     }
   };
 
@@ -1158,7 +1207,7 @@ export default function App() {
       await recordActivityLog('panik', `Sinyal darurat ditandai ${nextStatus}`);
       pushToast('Penanganan Darurat', `Status sinyal darurat: ${nextStatus}.`, 'success');
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `panic_alerts/${alertId}`);
+      reportFirestoreFailure(err, OperationType.UPDATE, `panic_alerts/${alertId}`, 'Gagal Memperbarui Darurat');
     }
   };
 
@@ -1180,8 +1229,8 @@ export default function App() {
     category: ForumCategory;
     title: string;
     content: string;
-  }) => {
-    if (!user) return;
+  }): Promise<boolean> => {
+    if (!user) return false;
     const id = generateSafeId('frm');
     const authorName = `${clampText(profile?.displayName || user.displayName || 'Warga', 50)} · ${clampText(profile?.houseBlock || 'RT 32', 20)}`;
     const authorRole = isAdmin ? 'pengurus' : 'warga';
@@ -1202,20 +1251,22 @@ export default function App() {
       await loadPublicCollections();
       await recordActivityLog('forum', `Membuka topik forum: ${data.title}`);
       pushToast('Topik Terbit', 'Diskusi Anda telah dibuka untuk warga RT 32.', 'success');
+      return true;
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `forum_posts/${id}`);
+      reportFirestoreFailure(err, OperationType.CREATE, `forum_posts/${id}`, 'Gagal Membuat Topik');
+      return false;
     }
   };
 
-  const handleCreateReply = async (postId: string, content: string) => {
-    if (!user) return;
+  const handleCreateReply = async (postId: string, content: string): Promise<boolean> => {
+    if (!user) return false;
     if (!hasFirestorePublicData && postId === 'post_lampu_blok_c') {
       pushToast(
         'Menunggu Inisialisasi Data',
         'Pengurus RT perlu mengklik "Inisialisasi Data RT 32" di Beranda agar diskusi contoh aktif di database.',
         'warning',
       );
-      return;
+      return false;
     }
     const replyId = generateSafeId('rep');
     const authorName = clampText(profile?.displayName || user.displayName || 'Warga RT 32', 80);
@@ -1240,8 +1291,10 @@ export default function App() {
       await batch.commit();
       await Promise.all([handleLoadReplies(postId), loadPublicCollections()]);
       await recordActivityLog('forum', 'Membalas topik diskusi warga');
+      return true;
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `forum_posts/${postId}/replies/${replyId}`);
+      reportFirestoreFailure(err, OperationType.WRITE, `forum_posts/${postId}/replies/${replyId}`, 'Gagal Mengirim Balasan');
+      return false;
     }
   };
 
@@ -1254,7 +1307,7 @@ export default function App() {
       });
       await loadPublicCollections();
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `forum_posts/${postId}`);
+      reportFirestoreFailure(err, OperationType.UPDATE, `forum_posts/${postId}`, 'Gagal Mengubah Status Topik');
     }
   };
 
@@ -1263,8 +1316,8 @@ export default function App() {
     description: string;
     options: string[];
     deadline: string;
-  }) => {
-    if (!user || !isAdmin) return;
+  }): Promise<boolean> => {
+    if (!user || !isAdmin) return false;
     const id = generateSafeId('poll');
     const opts = data.options.map((lbl, idx) => ({ id: `opt_${idx + 1}`, label: clampText(lbl, 100) }));
     const optionCounts: Record<string, number> = {};
@@ -1290,8 +1343,10 @@ export default function App() {
       await loadPublicCollections();
       await recordActivityLog('voting', `Membuka voting baru: ${data.question}`);
       pushToast('Voting Dibuka', data.question, 'success');
+      return true;
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `polls/${id}`);
+      reportFirestoreFailure(err, OperationType.CREATE, `polls/${id}`, 'Gagal Membuat Voting');
+      return false;
     }
   };
 
@@ -1334,7 +1389,7 @@ export default function App() {
       await recordActivityLog('voting', `Memberikan suara pada: ${poll.question}`);
       pushToast('Suara Tercatat', 'Terima kasih telah berpartisipasi dalam keputusan warga.', 'success');
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `polls/${poll.id}/votes/${user.uid}`);
+      reportFirestoreFailure(err, OperationType.WRITE, `polls/${poll.id}/votes/${user.uid}`, 'Gagal Mencatat Suara');
     }
   };
 
@@ -1347,7 +1402,7 @@ export default function App() {
       });
       await loadPublicCollections();
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `polls/${pollId}`);
+      reportFirestoreFailure(err, OperationType.UPDATE, `polls/${pollId}`, 'Gagal Mengubah Status Voting');
     }
   };
 
@@ -1358,8 +1413,8 @@ export default function App() {
     hostBlock: string;
     purpose: string;
     vehiclePlate: string;
-  }) => {
-    if (!user) return;
+  }): Promise<boolean> => {
+    if (!user) return false;
     const id = generateSafeId('gst');
     try {
       await setDoc(doc(db, 'guestbook_entries', id), {
@@ -1377,8 +1432,10 @@ export default function App() {
       await loadPrivateCollections();
       await recordActivityLog('buku_tamu', `Tamu masuk: ${data.visitorName}`, `Tujuan: ${data.hostBlock}`);
       pushToast('Tamu Tercatat', `${data.visitorName} tercatat berkunjung ke ${data.hostBlock}.`, 'success');
+      return true;
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `guestbook_entries/${id}`);
+      reportFirestoreFailure(err, OperationType.CREATE, `guestbook_entries/${id}`, 'Gagal Mencatat Tamu');
+      return false;
     }
   };
 
@@ -1394,7 +1451,7 @@ export default function App() {
       await recordActivityLog('buku_tamu', 'Tamu dicatat keluar (check-out)');
       pushToast('Kunjungan Selesai', 'Status tamu telah diperbarui.', 'info');
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `guestbook_entries/${entryId}`);
+      reportFirestoreFailure(err, OperationType.UPDATE, `guestbook_entries/${entryId}`, 'Gagal Memperbarui Tamu');
     }
   };
 

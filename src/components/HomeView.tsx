@@ -47,7 +47,7 @@ interface HomeViewProps {
     content: string;
     priority: AnnouncementPriority;
     dispatchWhatsApp: boolean;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   onCreateActivity: (data: {
     title: string;
     description: string;
@@ -55,7 +55,7 @@ interface HomeViewProps {
     eventDate: string;
     eventTime: string;
     category: ActivityCategory;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   onCreateContact: (data: {
     name: string;
     role: string;
@@ -63,7 +63,7 @@ interface HomeViewProps {
     phone: string;
     whatsapp: string;
     availableHours: string;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   onResolvePanic: (alertId: string, nextStatus: 'ditangani' | 'selesai') => Promise<void>;
   onSeedInitialData?: () => Promise<void>;
   needsSeeding: boolean;
@@ -137,15 +137,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
     e.preventDefault();
     setBusyAnn(true);
     try {
-      await onCreateAnnouncement({
+      const ok = await onCreateAnnouncement({
         title: annTitle,
         content: annContent,
         priority: annPriority,
         dispatchWhatsApp: annWa,
       });
-      setAnnTitle('');
-      setAnnContent('');
-      setShowAnnForm(false);
+      if (ok) {
+        setAnnTitle('');
+        setAnnContent('');
+        setShowAnnForm(false);
+      }
     } finally {
       setBusyAnn(false);
     }
@@ -153,7 +155,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const handleActSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    await onCreateActivity({
+    const ok = await onCreateActivity({
       title: actTitle,
       description: actDesc,
       location: actLoc,
@@ -161,17 +163,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
       eventTime: actTime,
       category: actCat,
     });
-    setActTitle('');
-    setActDesc('');
-    setActLoc('');
-    setActDate('');
-    setActTime('');
-    setShowActForm(false);
+    if (ok) {
+      setActTitle('');
+      setActDesc('');
+      setActLoc('');
+      setActDate('');
+      setActTime('');
+      setShowActForm(false);
+    }
   };
 
   const handleCntSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    await onCreateContact({
+    const ok = await onCreateContact({
       name: cntName,
       role: cntRole,
       category: cntCat,
@@ -179,11 +183,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
       whatsapp: cntWa,
       availableHours: cntHours,
     });
-    setCntName('');
-    setCntRole('');
-    setCntPhone('');
-    setCntWa('');
-    setShowCntForm(false);
+    if (ok) {
+      setCntName('');
+      setCntRole('');
+      setCntPhone('');
+      setCntWa('');
+      setShowCntForm(false);
+    }
   };
 
   return (

@@ -15,7 +15,7 @@ interface GuestbookViewProps {
     hostBlock: string;
     purpose: string;
     vehiclePlate: string;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   onCheckOut: (entryId: string) => Promise<void>;
 }
 
@@ -61,7 +61,7 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
     }
     setBusy(true);
     try {
-      await onCheckIn({
+      const ok = await onCheckIn({
         visitorName,
         originOrIdentity,
         hostName,
@@ -69,12 +69,14 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
         purpose,
         vehiclePlate,
       });
-      setVisitorName('');
-      setOriginOrIdentity('');
-      setHostName('');
-      setHostBlock('');
-      setPurpose('');
-      setVehiclePlate('');
+      if (ok) {
+        setVisitorName('');
+        setOriginOrIdentity('');
+        setHostName('');
+        setHostBlock('');
+        setPurpose('');
+        setVehiclePlate('');
+      }
     } finally {
       setBusy(false);
     }

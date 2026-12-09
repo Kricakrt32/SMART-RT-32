@@ -11,7 +11,7 @@ interface PanicModalProps {
   rtWhatsapp: string;
   residentName: string;
   houseBlock: string;
-  onTriggerPanic: (type: EmergencyType, message: string) => Promise<void>;
+  onTriggerPanic: (type: EmergencyType, message: string) => Promise<boolean>;
 }
 
 const EMERGENCY_OPTIONS: { value: EmergencyType; label: string }[] = [
@@ -48,9 +48,11 @@ export const PanicModal: React.FC<PanicModalProps> = ({
     }
     setSending(true);
     try {
-      await onTriggerPanic(emergencyType, message.trim());
-      const waText = `[DARURAT PANIK RT 32]\nPelapor: ${residentName} (${houseBlock})\nJenis: ${emergencyType.toUpperCase()}\nCatatan: ${message.trim() || 'Mohon bantuan segera ke lokasi.'}`;
-      setSentAlertUrl(buildWhatsAppLink(rtWhatsapp, waText));
+      const ok = await onTriggerPanic(emergencyType, message.trim());
+      if (ok) {
+        const waText = `[DARURAT PANIK RT 32]\nPelapor: ${residentName} (${houseBlock})\nJenis: ${emergencyType.toUpperCase()}\nCatatan: ${message.trim() || 'Mohon bantuan segera ke lokasi.'}`;
+        setSentAlertUrl(buildWhatsAppLink(rtWhatsapp, waText));
+      }
     } finally {
       setSending(false);
     }

@@ -17,7 +17,7 @@ interface ComplaintsViewProps {
     location: string;
     isPublic: boolean;
     notifyWhatsApp: boolean;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   onUpdateComplaint: (
     complaintId: string,
     status: ComplaintStatus,
@@ -81,7 +81,7 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
     }
     setBusy(true);
     try {
-      await onSubmitComplaint({
+      const ok = await onSubmitComplaint({
         title,
         description,
         category,
@@ -89,13 +89,15 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
         isPublic,
         notifyWhatsApp: notifyWa,
       });
-      if (notifyWa) {
-        const msg = `*PENGADUAN WARGA RT 32*\nKategori: ${CAT_LABELS[category]}\nLokasi: ${location}\nJudul: ${title}\nDetail: ${description}`;
-        setLastWaUrl(buildWhatsAppLink(rtWhatsapp, msg));
+      if (ok) {
+        if (notifyWa) {
+          const msg = `*PENGADUAN WARGA RT 32*\nKategori: ${CAT_LABELS[category]}\nLokasi: ${location}\nJudul: ${title}\nDetail: ${description}`;
+          setLastWaUrl(buildWhatsAppLink(rtWhatsapp, msg));
+        }
+        setTitle('');
+        setDescription('');
+        setLocation('');
       }
-      setTitle('');
-      setDescription('');
-      setLocation('');
     } finally {
       setBusy(false);
     }

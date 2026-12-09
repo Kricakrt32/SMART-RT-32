@@ -60,7 +60,7 @@ interface FinanceViewProps {
     description: string;
     amount: number;
     month: string;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
 }
 
 const DUES_PACKAGES: { value: DuesCategory; label: string; amount: number; desc: string }[] = [
@@ -155,8 +155,10 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
         method: payMethod,
         note: payNote,
       });
-      setLastRefCode(refCode);
-      setPayNote('');
+      if (refCode) {
+        setLastRefCode(refCode);
+        setPayNote('');
+      }
     } finally {
       setSubmittingPay(false);
     }
@@ -166,7 +168,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
     e.preventDefault();
     const numeric = Number(txAmount);
     if (!numeric || numeric <= 0) return;
-    await onAddCashTransaction({
+    const ok = await onAddCashTransaction({
       type: txType,
       category: txCat,
       title: txTitle,
@@ -174,10 +176,12 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
       amount: numeric,
       month: txMonth,
     });
-    setTxTitle('');
-    setTxDesc('');
-    setTxAmount('');
-    setShowTxForm(false);
+    if (ok) {
+      setTxTitle('');
+      setTxDesc('');
+      setTxAmount('');
+      setShowTxForm(false);
+    }
   };
 
   const virtualAccountNumber =

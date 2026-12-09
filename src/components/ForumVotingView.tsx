@@ -16,8 +16,8 @@ interface ForumVotingViewProps {
     category: ForumCategory;
     title: string;
     content: string;
-  }) => Promise<void>;
-  onCreateReply: (postId: string, content: string) => Promise<void>;
+  }) => Promise<boolean>;
+  onCreateReply: (postId: string, content: string) => Promise<boolean>;
   onUpdatePostStatus: (postId: string, status: ForumStatus) => Promise<void>;
   onPromotePostToPoll: (post: ForumPost) => Promise<void>;
   onCreatePoll: (data: {
@@ -25,7 +25,7 @@ interface ForumVotingViewProps {
     description: string;
     options: string[];
     deadline: string;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   onCastVote: (poll: Poll, optionId: string) => Promise<void>;
   onTogglePollStatus: (pollId: string, nextStatus: 'aktif' | 'ditutup') => Promise<void>;
 }
@@ -80,10 +80,12 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
       onRequireLogin();
       return;
     }
-    await onCreatePost({ category: postCat, title: postTitle, content: postContent });
-    setPostTitle('');
-    setPostContent('');
-    setShowPostForm(false);
+    const ok = await onCreatePost({ category: postCat, title: postTitle, content: postContent });
+    if (ok) {
+      setPostTitle('');
+      setPostContent('');
+      setShowPostForm(false);
+    }
   };
 
   const handleToggleThread = async (postId: string) => {
@@ -102,8 +104,8 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
       return;
     }
     if (!replyDraft.trim()) return;
-    await onCreateReply(postId, replyDraft.trim());
-    setReplyDraft('');
+    const ok = await onCreateReply(postId, replyDraft.trim());
+    if (ok) setReplyDraft('');
   };
 
   const handleCreatePoll = async (e: React.FormEvent) => {
@@ -114,15 +116,17 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
       .filter(Boolean)
       .slice(0, 6);
     if (lines.length < 2) return;
-    await onCreatePoll({
+    const ok = await onCreatePoll({
       question: pollQuestion,
       description: pollDesc,
       options: lines,
       deadline: pollDeadline,
     });
-    setPollQuestion('');
-    setPollDesc('');
-    setShowPollForm(false);
+    if (ok) {
+      setPollQuestion('');
+      setPollDesc('');
+      setShowPollForm(false);
+    }
   };
 
   return (
