@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Check, MessageSquare, Plus, Send, Vote } from 'lucide-react';
 import type { ForumCategory, ForumPost, ForumReply, ForumStatus, Poll } from '../types';
 import { formatDateTimeID } from '../utils/format';
@@ -19,6 +19,7 @@ interface ForumVotingViewProps {
   }) => Promise<void>;
   onCreateReply: (postId: string, content: string) => Promise<void>;
   onUpdatePostStatus: (postId: string, status: ForumStatus) => Promise<void>;
+  onPromotePostToPoll: (post: ForumPost) => Promise<void>;
   onCreatePoll: (data: {
     question: string;
     description: string;
@@ -48,10 +49,12 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
   onCreatePost,
   onCreateReply,
   onUpdatePostStatus,
+  onPromotePostToPoll,
   onCreatePoll,
   onCastVote,
   onTogglePollStatus,
 }) => {
+  const [catFilter, setCatFilter] = useState<'all' | ForumCategory>('all');
   const [showPostForm, setShowPostForm] = useState(false);
   const [postCat, setPostCat] = useState<ForumCategory>('tanya_pengurus');
   const [postTitle, setPostTitle] = useState('');
@@ -65,6 +68,11 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
   const [pollDesc, setPollDesc] = useState('');
   const [pollOptionsText, setPollOptionsText] = useState('Setuju\nPerlu Diskusi Ulang\nTidak Setuju');
   const [pollDeadline, setPollDeadline] = useState('31 Des 2026');
+
+  const filteredPosts = useMemo(
+    () => forumPosts.filter((p) => catFilter === 'all' || p.category === catFilter),
+    [forumPosts, catFilter],
+  );
 
   const handleCreatePost = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -119,25 +127,25 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
 
   return (
     <div className="space-y-8">
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
-          Forum Diskusi & Voting Keputusan Warga
+      <section className="bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6">
+        <h1 className="font-editorial text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-50">
+          Forum Diskusi &amp; Voting Keputusan Warga
         </h1>
         <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
-          Tanya jawab langsung antara warga dan pengurus RT 32 serta jajak pendapat online yang transparan.
+          Tanya jawab langsung antara warga dan pengurus RT 32, terhubung dengan jajak pendapat keputusan bersama.
         </p>
       </section>
 
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Forum Diskusi & Tanya Jawab */}
-        <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
-          <div className="flex items-center justify-between gap-3">
+        <div className="lg:col-span-7 bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-                Forum Diskusi & Tanya Pengurus
+              <h2 className="font-editorial text-xl font-semibold text-slate-900 dark:text-slate-50">
+                Forum Diskusi &amp; Tanya Pengurus
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                {forumPosts.length} topik musyawarah terbuka
+                {filteredPosts.length} topik musyawarah tersedia
               </p>
             </div>
             <button
@@ -149,11 +157,36 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                 }
                 setShowPostForm((v) => !v);
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] whitespace-nowrap shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
               Mulai Topik
             </button>
+          </div>
+
+          <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 overflow-x-auto">
+            {(
+              [
+                ['all', 'Semua'],
+                ['tanya_pengurus', 'Tanya Pengurus'],
+                ['usulan', 'Usulan'],
+                ['keamanan', 'Keamanan'],
+                ['diskusi_umum', 'Umum'],
+              ] as const
+            ).map(([k, lbl]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setCatFilter(k)}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  catFilter === k
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
           </div>
 
           {showPostForm && (
@@ -196,7 +229,7 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
               />
               <button
                 type="submit"
-                className="px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800"
+                className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46]"
               >
                 Terbitkan Topik Diskusi
               </button>
@@ -204,7 +237,7 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
           )}
 
           <div className="divide-y divide-slate-200 dark:divide-slate-800">
-            {forumPosts.map((post) => {
+            {filteredPosts.map((post) => {
               const replies = repliesByPost[post.id] || [];
               const isExpanded = expandedPostId === post.id;
               return (
@@ -222,7 +255,7 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                     <span className="font-medium uppercase text-[11px]">{post.status}</span>
                   </div>
 
-                  <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                  <h3 className="text-base font-semibold text-slate-900 dark:text-slate-50">
                     {post.title}
                   </h3>
                   <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
@@ -239,9 +272,17 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                       {isExpanded ? 'Tutup Balasan' : `Lihat & Balas (${post.replyCount})`}
                     </button>
 
-                    {isAdmin && post.status !== 'ditutup' && (
-                      <div className="flex items-center gap-2">
-                        {post.status !== 'terjawab' && (
+                    {isAdmin && (
+                      <div className="flex flex-wrap items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => onPromotePostToPoll(post)}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400 hover:underline"
+                        >
+                          <Vote className="w-3.5 h-3.5" />
+                          Angkat Jadi Voting
+                        </button>
+                        {post.status !== 'ditutup' && post.status !== 'terjawab' && (
                           <button
                             type="button"
                             onClick={() => onUpdatePostStatus(post.id, 'terjawab')}
@@ -250,13 +291,15 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                             Tandai Terjawab
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => onUpdatePostStatus(post.id, 'ditutup')}
-                          className="text-xs text-slate-500 hover:text-red-600"
-                        >
-                          Tutup Topik
-                        </button>
+                        {post.status !== 'ditutup' && (
+                          <button
+                            type="button"
+                            onClick={() => onUpdatePostStatus(post.id, 'ditutup')}
+                            className="text-xs text-slate-500 hover:text-red-600"
+                          >
+                            Tutup
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -299,7 +342,7 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                           />
                           <button
                             type="submit"
-                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800"
+                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46]"
                           >
                             <Send className="w-3 h-3" />
                             Kirim
@@ -315,10 +358,10 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
         </div>
 
         {/* Voting / Jajak Pendapat Online */}
-        <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
+        <div className="lg:col-span-5 bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6 space-y-5">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+              <h2 className="font-editorial text-xl font-semibold text-slate-900 dark:text-slate-50">
                 Voting Keputusan Bersama
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -329,7 +372,7 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowPollForm((v) => !v)}
-                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] whitespace-nowrap shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Buat Voting
@@ -378,7 +421,7 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                 />
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800"
+                  className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46]"
                 >
                   Terbitkan
                 </button>

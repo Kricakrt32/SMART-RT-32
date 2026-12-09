@@ -4,8 +4,10 @@ import {
   Copy,
   Download,
   FileSpreadsheet,
+  MessageCircle,
   Plus,
   QrCode,
+  Receipt,
   Wallet,
   XCircle,
 } from 'lucide-react';
@@ -18,20 +20,24 @@ import type {
   PaymentMethod,
 } from '../types';
 import {
+  buildWhatsAppLink,
   formatDateTimeID,
   formatMonthLabel,
   formatRupiah,
   getCurrentMonthKey,
 } from '../utils/format';
 import {
+  exportDuesReceiptPDF,
   exportMonthlyFinanceExcel,
   exportMonthlyFinancePDF,
 } from '../utils/exportReports';
+import { FinanceCharts } from './FinanceCharts';
 
 interface FinanceViewProps {
   isAdmin: boolean;
   isSignedIn: boolean;
   onRequireLogin: () => void;
+  rtWhatsapp: string;
   residentName: string;
   houseBlock: string;
   duesPayments: DuesPayment[];
@@ -76,6 +82,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
   isAdmin,
   isSignedIn,
   onRequireLogin,
+  rtWhatsapp,
   residentName,
   houseBlock,
   duesPayments,
@@ -183,13 +190,13 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
   return (
     <div className="space-y-8">
       {/* Header & Monthly Download Controls */}
-      <section className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
+      <section className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
-            Iuran Digital & Transparansi Kas RT 32
+          <h1 className="font-editorial text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-50">
+            Iuran Digital &amp; Transparansi Kas RT 32
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
-            Pembayaran iuran warga online serta laporan keuangan bulanan real-time yang dapat diunduh seluruh warga.
+            Pembayaran iuran warga online, grafik arus kas real-time, kwitansi PDF, dan laporan keuangan bulanan terbuka.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -211,7 +218,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
           <button
             type="button"
             onClick={() => exportMonthlyFinanceExcel(selectedMonth, monthSummary.allInMonth)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] transition-colors whitespace-nowrap shrink-0"
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
             Unduh Excel
@@ -221,7 +228,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
 
       {/* Summary KPIs */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
+        <div className="bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-5">
           <div className="text-xs text-slate-500 dark:text-slate-400">
             Pemasukan ({formatMonthLabel(selectedMonth)})
           </div>
@@ -229,37 +236,40 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
             +{formatRupiah(monthSummary.income)}
           </div>
         </div>
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
+        <div className="bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-5">
           <div className="text-xs text-slate-500 dark:text-slate-400">
             Pengeluaran ({formatMonthLabel(selectedMonth)})
           </div>
-          <div className="mt-1.5 text-xl font-bold text-red-600 dark:text-red-400 font-mono-num">
+          <div className="mt-1.5 text-xl font-bold text-amber-700 dark:text-amber-400 font-mono-num">
             -{formatRupiah(monthSummary.expense)}
           </div>
         </div>
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
+        <div className="bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-5">
           <div className="text-xs text-slate-500 dark:text-slate-400">
             Surplus / Defisit Bulan Ini
           </div>
-          <div className="mt-1.5 text-xl font-bold text-slate-900 dark:text-slate-100 font-mono-num">
+          <div className="mt-1.5 text-xl font-bold text-slate-900 dark:text-slate-50 font-mono-num">
             {formatRupiah(monthSummary.net)}
           </div>
         </div>
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
+        <div className="bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-5">
           <div className="text-xs text-slate-500 dark:text-slate-400">
             Total Saldo Kas RT Kumulatif
           </div>
-          <div className="mt-1.5 text-xl font-bold text-slate-900 dark:text-slate-100 font-mono-num">
+          <div className="mt-1.5 text-xl font-bold text-slate-900 dark:text-slate-50 font-mono-num">
             {formatRupiah(totalAllTimeNet)}
           </div>
         </div>
       </section>
 
-      {/* Online Dues Payment + Digital Payment Channel */}
+      {/* Interactive Cashflow & Expense Allocation Charts */}
+      <FinanceCharts transactions={transactions} selectedMonth={selectedMonth} />
+
+      {/* Online Dues Payment + Real-Time Cash Ledger */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
+        <div className="lg:col-span-5 bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6 space-y-5">
           <div>
-            <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+            <h2 className="font-editorial text-xl font-semibold text-slate-900 dark:text-slate-50">
               Pembayaran Iuran Warga Digital
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -324,7 +334,6 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
               </div>
             </div>
 
-            {/* Payment Channel Preview Box */}
             <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
               <div className="space-y-1">
                 <div className="text-xs text-slate-500 dark:text-slate-400">
@@ -369,7 +378,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
             <button
               type="submit"
               disabled={submittingPay}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-60 transition-colors"
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] disabled:opacity-60 transition-colors"
             >
               <Wallet className="w-4 h-4" />
               {submittingPay
@@ -380,19 +389,33 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
             </button>
 
             {lastRefCode && (
-              <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-800 dark:text-emerald-200">
-                Pembayaran tercatat dengan kode referensi{' '}
-                <span className="font-mono-num font-bold">{lastRefCode}</span>. Menunggu verifikasi Bendahara RT 32.
+              <div className="p-3.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-800 dark:text-emerald-200 space-y-2">
+                <div>
+                  Pembayaran tercatat dengan kode{' '}
+                  <span className="font-mono-num font-bold">{lastRefCode}</span>.
+                </div>
+                <a
+                  href={buildWhatsAppLink(
+                    rtWhatsapp,
+                    `Halo Bendahara RT 32, saya ${residentName} (${houseBlock}) baru saja melakukan pembayaran iuran ${payMonth} via ${payMethod} sebesar ${formatRupiah(selectedPkg.amount)}. Kode Ref: ${lastRefCode}.`,
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-300 hover:underline"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  Kirim Konfirmasi ke WhatsApp Bendahara
+                </a>
               </div>
             )}
           </form>
         </div>
 
         {/* Real-Time Cash Ledger Table */}
-        <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
+        <div className="lg:col-span-7 bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+              <h2 className="font-editorial text-xl font-semibold text-slate-900 dark:text-slate-50">
                 Buku Kas RT 32 Real-Time
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -426,7 +449,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowTxForm((v) => !v)}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] whitespace-nowrap shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Catat Kas
@@ -499,7 +522,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
               />
               <button
                 type="submit"
-                className="sm:col-span-2 py-2 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800"
+                className="sm:col-span-2 py-2 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46]"
               >
                 Simpan ke Buku Kas Transparan
               </button>
@@ -541,7 +564,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                         className={`py-3 pl-3 text-right font-mono-num font-semibold whitespace-nowrap ${
                           tx.type === 'income'
                             ? 'text-emerald-700 dark:text-emerald-400'
-                            : 'text-red-600 dark:text-red-400'
+                            : 'text-amber-700 dark:text-amber-400'
                         }`}
                       >
                         {tx.type === 'income' ? '+' : '-'}
@@ -556,28 +579,28 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
         </div>
       </section>
 
-      {/* Dues Payment History & Verification */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
+      {/* Dues Payment History & Official Receipt Download */}
+      <section className="bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6 space-y-4">
         <div>
-          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-            {isAdmin ? 'Verifikasi & Riwayat Pembayaran Iuran Warga' : 'Riwayat Pembayaran Iuran Saya'}
+          <h2 className="font-editorial text-xl font-semibold text-slate-900 dark:text-slate-50">
+            {isAdmin ? 'Verifikasi & Riwayat Pembayaran Iuran Warga' : 'Riwayat & Kwitansi Pembayaran Iuran Saya'}
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             {isAdmin
               ? 'Verifikasi setoran masuk untuk langsung mencatat pemasukan ke Buku Kas RT'
-              : 'Status transaksi iuran digital Anda secara real-time'}
+              : 'Unduh kwitansi digital resmi (PDF) untuk setiap pembayaran Anda'}
           </p>
         </div>
 
         {!isSignedIn ? (
           <div className="py-8 text-center space-y-3">
             <p className="text-sm text-slate-500 dark:text-slate-400">
-              Masuk dengan akun warga untuk melihat riwayat tagihan dan bukti pembayaran iuran Anda.
+              Masuk dengan akun warga untuk melihat riwayat tagihan dan kwitansi pembayaran iuran Anda.
             </p>
             <button
               type="button"
               onClick={onRequireLogin}
-              className="px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800"
+              className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46]"
             >
               Masuk Sekarang
             </button>
@@ -591,10 +614,10 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
-                  <th className="py-2.5 pr-4 font-medium">Referensi & Warga</th>
-                  <th className="py-2.5 px-3 font-medium">Bulan & Metode</th>
+                  <th className="py-2.5 pr-4 font-medium">Referensi &amp; Warga</th>
+                  <th className="py-2.5 px-3 font-medium">Bulan &amp; Metode</th>
                   <th className="py-2.5 px-3 font-medium text-right">Nominal</th>
-                  <th className="py-2.5 pl-3 font-medium text-right">Status</th>
+                  <th className="py-2.5 pl-3 font-medium text-right">Status &amp; Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
@@ -627,6 +650,15 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                         >
                           {STATUS_LABEL[pay.status]}
                         </span>
+                        <button
+                          type="button"
+                          onClick={() => exportDuesReceiptPDF(pay)}
+                          title="Unduh Kwitansi PDF"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        >
+                          <Receipt className="w-3.5 h-3.5" />
+                          Kwitansi
+                        </button>
                         {isAdmin && pay.status === 'pending' && (
                           <>
                             <button

@@ -84,7 +84,14 @@ import {
   INITIAL_LOGS,
   INITIAL_POLLS,
 } from './data/seedData';
-import { clampText, computeSimpleChecksum, generateSafeId, toDateObj } from './utils/format';
+import {
+  clampText,
+  computeSimpleChecksum,
+  formatDateTimeID,
+  generateSafeId,
+  getCurrentMonthKey,
+  toDateObj,
+} from './utils/format';
 import { AuthModal } from './components/AuthModal';
 import { QuickSearchModal } from './components/QuickSearchModal';
 import { PanicModal } from './components/PanicModal';
@@ -108,31 +115,26 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('beranda');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Theme state (Automatic Dark Mode support + user override)
   const [themePref, setThemePref] = useState<ThemePreference>(() => {
     const saved = localStorage.getItem('rt32_theme');
     return saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : 'auto';
   });
 
-  // Modals
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [panicOpen, setPanicOpen] = useState(false);
 
-  // Auth & Profile
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserPublic | null>(null);
   const [privateInfo, setPrivateInfo] = useState<UserPrivate | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
 
-  // Push Notification & Toasts
   const [pushPermission, setPushPermission] = useState<NotificationPermission>(() =>
     typeof Notification !== 'undefined' ? Notification.permission : 'default',
   );
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
 
-  // Data Collections
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [activities, setActivities] = useState<ActivityEvent[]>([]);
   const [contacts, setContacts] = useState<EmergencyContact[]>([]);
@@ -149,7 +151,6 @@ export default function App() {
   const [cloudBackups, setCloudBackups] = useState<CloudBackup[]>([]);
   const [hasFirestorePublicData, setHasFirestorePublicData] = useState(true);
 
-  // Auto Backup State
   const [autoBackupEnabled, setAutoBackupEnabled] = useState(true);
   const [nextBackupMinutes, setNextBackupMinutes] = useState(15);
 
@@ -177,7 +178,6 @@ export default function App() {
     }
   }, []);
 
-  // Theme Effect
   useEffect(() => {
     localStorage.setItem('rt32_theme', themePref);
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
@@ -194,7 +194,6 @@ export default function App() {
     }
   }, [themePref]);
 
-  // Global Cmd/Ctrl+K shortcut for Quick Search
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -206,7 +205,6 @@ export default function App() {
     return () => window.removeEventListener('keydown', handler);
   }, []);
 
-  // Startup connection check & Auth Listener
   useEffect(() => {
     testConnection();
     const unsub = onAuthStateChanged(auth, async (currentUser) => {
@@ -269,7 +267,6 @@ export default function App() {
     return unsub;
   }, []);
 
-  // Load Public Collections + Live Announcements Listener
   const loadPublicCollections = useCallback(async () => {
     try {
       const [actSnap, cntSnap, txSnap, frmSnap, polSnap] = await Promise.all([
@@ -310,7 +307,6 @@ export default function App() {
     if (!authReady) return;
     loadPublicCollections();
 
-    // Live listener for Announcements (Push Notification trigger)
     initialAnnouncementSnapRef.current = true;
     const annQuery = query(
       collection(db, 'announcements'),
@@ -346,7 +342,6 @@ export default function App() {
     return unsubAnn;
   }, [authReady, loadPublicCollections, pushToast, triggerBrowserPush]);
 
-  // Authenticated collections & live Panic listener
   const loadPrivateCollections = useCallback(async () => {
     if (!user) {
       setDuesPayments([]);
@@ -462,7 +457,6 @@ export default function App() {
     return unsubPanic;
   }, [authReady, user, isAdmin, loadPrivateCollections, pushToast, triggerBrowserPush]);
 
-  // Check user's existing votes for active polls
   useEffect(() => {
     if (!authReady || !user || polls.length === 0) {
       setUserVotes({});
@@ -493,7 +487,6 @@ export default function App() {
     };
   }, [authReady, user, polls, hasFirestorePublicData]);
 
-  // Log activity helper
   const recordActivityLog = useCallback(
     async (module: ActivityModule, action: string, detail?: string) => {
       if (!user) return;
@@ -529,7 +522,6 @@ export default function App() {
     [user, profile],
   );
 
-  // Cloud Backup Runner
   const handleRunBackupNow = useCallback(
     async (mode: 'manual' | 'otomatis') => {
       if (!user) return;
@@ -597,7 +589,6 @@ export default function App() {
     ],
   );
 
-  // Automatic Periodic Cloud Backup Countdown (every 15 minutes)
   useEffect(() => {
     if (!autoBackupEnabled || !user) return;
     const timer = setInterval(() => {
@@ -612,7 +603,6 @@ export default function App() {
     return () => clearInterval(timer);
   }, [autoBackupEnabled, user, handleRunBackupNow]);
 
-  // Derived Totals & Contacts
   const netCashBalance = useMemo(
     () =>
       transactions.reduce(
@@ -632,7 +622,26 @@ export default function App() {
     [panicAlerts],
   );
 
-  // Handlers
+  const openComplaintsCount = useMemo(
+    () => complaints.filter((c) => c.status !== 'selesai').length,
+    [complaints],
+  );
+
+  const activePollsCount = useMemo(
+    () => polls.filter((p) => p.status === 'aktif').length,
+    [polls],
+  );
+
+  const activeGuestsCount = useMemo(
+    () => guestbookEntries.filter((g) => g.status === 'berkunjung').length,
+    [guestbookEntries],
+  );
+
+  const lastBackupLabel = useMemo(() => {
+    if (cloudBackups.length === 0) return 'Backup otomatis aktif';
+    return `Terakhir: ${formatDateTimeID(cloudBackups[0].createdAt)}`;
+  }, [cloudBackups]);
+
   const handleGoogleLogin = async () => {
     await signInWithPopup(auth, googleProvider);
     pushToast('Berhasil Masuk', 'Selamat datang di portal WEB SMART RT 32.', 'success');
@@ -1025,6 +1034,34 @@ export default function App() {
     }
   };
 
+  const handleEscalateComplaintToPoll = async (complaint: Complaint) => {
+    if (!user || !isAdmin) return;
+    await handleCreatePoll({
+      question: `Tindak Lanjut Pengaduan: ${complaint.title}`,
+      description: `Lokasi: ${complaint.location}. ${complaint.description.slice(0, 220)}`,
+      options: ['Segera Perbaiki dengan Dana Kas RT', 'Jadwalkan Kerja Bakti Warga', 'Tunda ke Periode Berikutnya'],
+      deadline: 'Akhir Bulan Ini',
+    });
+    setActiveTab('forum');
+  };
+
+  const handleRecordRepairExpense = async (complaint: Complaint, amount: number) => {
+    if (!user || !isAdmin) return;
+    await handleAddCashTransaction({
+      type: 'expense',
+      category: 'fasilitas',
+      title: `Perbaikan: ${complaint.title}`,
+      description: `Tindak lanjut pengaduan di ${complaint.location} oleh ${complaint.reporterName}`,
+      amount,
+      month: getCurrentMonthKey(),
+    });
+    await handleUpdateComplaint(
+      complaint.id,
+      'selesai',
+      `Biaya penanganan sebesar Rp ${amount.toLocaleString('id-ID')} telah dicatat di Buku Kas RT.`,
+    );
+  };
+
   const handleTriggerPanic = async (type: EmergencyType, message: string) => {
     if (!user) return;
     const id = generateSafeId('sos');
@@ -1191,6 +1228,16 @@ export default function App() {
     }
   };
 
+  const handlePromotePostToPoll = async (post: ForumPost) => {
+    if (!user || !isAdmin) return;
+    await handleCreatePoll({
+      question: post.title,
+      description: `Diangkat dari usulan ${post.authorName}: ${post.content.slice(0, 200)}`,
+      options: ['Setuju Dilaksanakan', 'Perlu Penyempurnaan', 'Tidak Setuju'],
+      deadline: 'Akhir Bulan Ini',
+    });
+  };
+
   const handleCastVote = async (poll: Poll, optionId: string) => {
     if (!user) return;
     const batch = writeBatch(db);
@@ -1317,9 +1364,9 @@ export default function App() {
   const houseBlock = profile?.houseBlock || 'Blok A-01';
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
+    <div className="min-h-screen bg-[#F6F7F9] dark:bg-[#070B12] text-slate-900 dark:text-slate-100 flex flex-col">
       {/* Top Bar (Strict 3-Zone Contract) */}
-      <header className="sticky top-0 z-30 h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 flex items-center justify-between gap-8">
+      <header className="sticky top-0 z-30 h-16 bg-white/95 dark:bg-[#0D131F]/95 backdrop-blur-sm border-b border-slate-200/90 dark:border-slate-800/80 px-4 sm:px-6 flex items-center justify-between gap-8">
         {/* Zone 1: Brand Title */}
         <div className="flex items-center gap-3 shrink-0">
           <button
@@ -1336,14 +1383,14 @@ export default function App() {
               e.preventDefault();
               setActiveTab('beranda');
             }}
-            className="font-display text-lg font-extrabold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0"
+            className="font-editorial text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-50 whitespace-nowrap shrink-0"
           >
             WEB SMART RT 32
           </a>
         </div>
 
         {/* Zone 2: Concise Single-Line Nav Links */}
-        <nav className="hidden lg:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-300">
+        <nav className="hidden lg:flex items-center gap-7 text-sm font-medium text-slate-600 dark:text-slate-300">
           {(
             [
               ['beranda', 'Beranda'],
@@ -1359,7 +1406,7 @@ export default function App() {
               onClick={() => setActiveTab(id)}
               className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                 activeTab === id
-                  ? 'border-emerald-700 text-emerald-700 dark:border-emerald-400 dark:text-emerald-400 font-semibold'
+                  ? 'border-[#064E3B] text-[#064E3B] dark:border-emerald-400 dark:text-emerald-400 font-semibold'
                   : 'border-transparent hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
@@ -1381,22 +1428,20 @@ export default function App() {
         </div>
       </header>
 
-      {/* Workspace Body: Sidebar + Main Viewport */}
+      {/* Workspace Body */}
       <div className="flex-1 max-w-[1440px] w-full mx-auto flex">
-        {/* Sidebar (Desktop fixed + Mobile Drawer) */}
         <aside
           className={`${
             mobileMenuOpen ? 'fixed inset-y-16 left-0 z-40 block' : 'hidden'
-          } lg:block w-64 shrink-0 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 p-4 space-y-6 overflow-y-auto`}
+          } lg:block w-64 shrink-0 bg-white dark:bg-[#0D131F] border-r border-slate-200/90 dark:border-slate-800/80 p-4 space-y-6 overflow-y-auto`}
         >
-          {/* Quick Search Trigger */}
           <button
             type="button"
             onClick={() => {
               setSearchOpen(true);
               setMobileMenuOpen(false);
             }}
-            className="w-full flex items-center justify-between gap-2 px-3 py-2.5 text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg hover:border-emerald-600/60 transition-colors"
+            className="w-full flex items-center justify-between gap-2 px-3 py-2.5 text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg hover:border-emerald-700/60 transition-colors"
           >
             <span className="inline-flex items-center gap-2 truncate">
               <Search className="w-3.5 h-3.5 shrink-0" />
@@ -1405,10 +1450,9 @@ export default function App() {
             <span className="font-mono-num text-[10px] text-slate-400 shrink-0">⌘K</span>
           </button>
 
-          {/* Module Links */}
           <div className="space-y-1">
             <div className="px-2 pb-1 text-xs font-medium text-slate-400 dark:text-slate-500">
-              Menu Layanan Warga
+              Navigasi Terintegrasi
             </div>
             {SIDEBAR_ITEMS.map((item) => {
               const Icon = item.icon;
@@ -1423,7 +1467,7 @@ export default function App() {
                   }}
                   className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-sm rounded-lg transition-colors whitespace-nowrap ${
                     active
-                      ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 font-semibold'
+                      ? 'bg-[#064E3B]/10 dark:bg-emerald-950/50 text-[#064E3B] dark:text-emerald-300 font-semibold'
                       : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60'
                   }`}
                 >
@@ -1434,7 +1478,6 @@ export default function App() {
             })}
           </div>
 
-          {/* Push Notifications & Theme Switcher */}
           <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-4">
             <button
               type="button"
@@ -1442,7 +1485,7 @@ export default function App() {
               className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
             >
               <span className="inline-flex items-center gap-2">
-                <Bell className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <Bell className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
                 Notifikasi Push
               </span>
               <span className="text-[11px] text-slate-500">
@@ -1481,7 +1524,6 @@ export default function App() {
           </div>
         </aside>
 
-        {/* Main Viewport */}
         <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 pb-24">
           {activeTab === 'beranda' && (
             <HomeView
@@ -1492,6 +1534,11 @@ export default function App() {
               activities={activities}
               contacts={contacts}
               activePanicAlerts={activePanicAlerts}
+              openComplaintsCount={openComplaintsCount}
+              activePollsCount={activePollsCount}
+              activeGuestsCount={activeGuestsCount}
+              recentLogs={activityLogs}
+              lastBackupLabel={lastBackupLabel}
               onNavigate={setActiveTab}
               onOpenPanic={() => setPanicOpen(true)}
               onCreateAnnouncement={handleCreateAnnouncement}
@@ -1508,6 +1555,7 @@ export default function App() {
               isAdmin={isAdmin}
               isSignedIn={Boolean(user)}
               onRequireLogin={() => setAuthModalOpen(true)}
+              rtWhatsapp={rtWhatsapp}
               residentName={residentName}
               houseBlock={houseBlock}
               duesPayments={duesPayments}
@@ -1528,6 +1576,8 @@ export default function App() {
               panicAlerts={panicAlerts}
               onSubmitComplaint={handleSubmitComplaint}
               onUpdateComplaint={handleUpdateComplaint}
+              onEscalateToPoll={handleEscalateComplaintToPoll}
+              onRecordRepairExpense={handleRecordRepairExpense}
               onOpenPanic={() => setPanicOpen(true)}
             />
           )}
@@ -1545,6 +1595,7 @@ export default function App() {
               onCreatePost={handleCreatePost}
               onCreateReply={handleCreateReply}
               onUpdatePostStatus={handleUpdatePostStatus}
+              onPromotePostToPoll={handlePromotePostToPoll}
               onCreatePoll={handleCreatePoll}
               onCastVote={handleCastVote}
               onTogglePollStatus={handleTogglePollStatus}
@@ -1555,6 +1606,7 @@ export default function App() {
             <GuestbookView
               isSignedIn={Boolean(user)}
               onRequireLogin={() => setAuthModalOpen(true)}
+              rtWhatsapp={rtWhatsapp}
               entries={guestbookEntries}
               onCheckIn={handleGuestCheckIn}
               onCheckOut={handleGuestCheckOut}
@@ -1577,11 +1629,10 @@ export default function App() {
         </main>
       </div>
 
-      {/* Footer */}
-      <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-6 py-4 text-xs text-slate-500 dark:text-slate-400">
+      <footer className="border-t border-slate-200/90 dark:border-slate-800/80 bg-white dark:bg-[#0D131F] px-6 py-4 text-xs text-slate-500 dark:text-slate-400">
         <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
-          <span>WEB SMART RT 32 · Sistem Layanan Warga &amp; Keuangan Transparan</span>
-          <span>Siap Ekspor PDF, Excel &amp; Pencadangan Cloud Otomatis</span>
+          <span>WEB SMART RT 32 · Portal Terpadu Layanan Warga &amp; Keuangan Transparan</span>
+          <span>Laporan PDF &amp; Excel · Pencadangan Cloud Otomatis</span>
         </div>
       </footer>
 
@@ -1589,16 +1640,16 @@ export default function App() {
       <button
         type="button"
         onClick={() => setAuthModalOpen(true)}
-        className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 h-11 px-4 rounded-full bg-slate-900 dark:bg-emerald-600 text-white shadow-lg hover:bg-slate-800 dark:hover:bg-emerald-700 transition-all text-xs font-semibold whitespace-nowrap"
+        className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 h-11 px-4 rounded-full bg-slate-900 dark:bg-[#064E3B] text-white border border-amber-500/40 shadow-lg hover:bg-slate-800 dark:hover:bg-[#065F46] transition-all text-xs font-semibold whitespace-nowrap"
       >
         {user ? (
           <>
-            <UserCheck className="w-4 h-4" />
+            <UserCheck className="w-4 h-4 text-amber-300" />
             <span className="max-w-[150px] truncate">{residentName}</span>
           </>
         ) : (
           <>
-            <LogIn className="w-4 h-4" />
+            <LogIn className="w-4 h-4 text-amber-300" />
             <span>Log In Warga</span>
           </>
         )}
@@ -1614,8 +1665,8 @@ export default function App() {
                 t.variant === 'danger'
                   ? 'bg-red-600 border-red-700 text-white'
                   : t.variant === 'success'
-                    ? 'bg-emerald-700 border-emerald-800 text-white'
-                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100'
+                    ? 'bg-[#064E3B] border-emerald-800 text-white'
+                    : 'bg-white dark:bg-[#0D131F] border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100'
               }`}
             >
               <div className="font-semibold">{t.title}</div>
@@ -1625,7 +1676,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Modals */}
       <AuthModal
         isOpen={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
@@ -1649,6 +1699,8 @@ export default function App() {
         complaints={complaints}
         forumPosts={forumPosts}
         polls={polls}
+        guestbookEntries={guestbookEntries}
+        activityLogs={activityLogs}
       />
 
       <PanicModal

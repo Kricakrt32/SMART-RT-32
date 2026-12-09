@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { MessageCircle, Send, ShieldAlert } from 'lucide-react';
+import { MessageCircle, Send, ShieldAlert, Vote, Wallet } from 'lucide-react';
 import type { Complaint, ComplaintCategory, ComplaintStatus, PanicAlert } from '../types';
 import { buildWhatsAppLink, formatDateTimeID } from '../utils/format';
 
@@ -23,6 +23,8 @@ interface ComplaintsViewProps {
     status: ComplaintStatus,
     adminResponse: string,
   ) => Promise<void>;
+  onEscalateToPoll: (complaint: Complaint) => Promise<void>;
+  onRecordRepairExpense: (complaint: Complaint, amount: number) => Promise<void>;
   onOpenPanic: () => void;
 }
 
@@ -49,6 +51,8 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
   panicAlerts,
   onSubmitComplaint,
   onUpdateComplaint,
+  onEscalateToPoll,
+  onRecordRepairExpense,
   onOpenPanic,
 }) => {
   const [title, setTitle] = useState('');
@@ -62,6 +66,8 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
 
   const [statusFilter, setStatusFilter] = useState<'all' | ComplaintStatus>('all');
   const [responseDrafts, setResponseDrafts] = useState<Record<string, string>>({});
+  const [repairAmounts, setRepairAmounts] = useState<Record<string, string>>({});
+  const [activeRepairId, setActiveRepairId] = useState<string | null>(null);
 
   const filtered = complaints.filter(
     (c) => statusFilter === 'all' || c.status === statusFilter,
@@ -98,13 +104,13 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
   return (
     <div className="space-y-8">
       {/* Header */}
-      <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
+      <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
-            Pengaduan Cepat & Layanan Darurat Warga
+          <h1 className="font-editorial text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-50">
+            Pengaduan Cepat &amp; Layanan Darurat
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
-            Laporkan masalah lingkungan secara cepat dengan notifikasi WhatsApp otomatis ke pengurus RT 32.
+            Terhubung langsung dengan notifikasi WhatsApp pengurus RT, pencatatan biaya kas, dan voting warga.
           </p>
         </div>
         <button
@@ -113,14 +119,14 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
           className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-bold rounded-lg bg-red-600 text-white hover:bg-red-700 transition-colors whitespace-nowrap shrink-0"
         >
           <ShieldAlert className="w-4 h-4" />
-          Tombol Panik Darurat
+          Tombol Panik SOS
         </button>
       </section>
 
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Form Pengaduan */}
-        <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
-          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+        <div className="lg:col-span-5 bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6 space-y-4">
+          <h2 className="font-editorial text-xl font-semibold text-slate-900 dark:text-slate-50">
             Kirim Pengaduan Baru
           </h2>
 
@@ -215,7 +221,7 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
             <button
               type="submit"
               disabled={busy}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-60 transition-colors"
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] disabled:opacity-60 transition-colors"
             >
               <Send className="w-4 h-4" />
               {busy
@@ -235,7 +241,7 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
                 href={lastWaUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46]"
               >
                 <MessageCircle className="w-3.5 h-3.5" />
                 Kirim Notifikasi WhatsApp
@@ -245,9 +251,9 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
         </div>
 
         {/* Daftar Pengaduan */}
-        <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
+        <div className="lg:col-span-7 bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+            <h2 className="font-editorial text-xl font-semibold text-slate-900 dark:text-slate-50">
               Daftar Pengaduan Lingkungan
             </h2>
             <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800">
@@ -283,7 +289,7 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
               <button
                 type="button"
                 onClick={onRequireLogin}
-                className="px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800"
+                className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46]"
               >
                 Masuk Sekarang
               </button>
@@ -295,7 +301,7 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
           ) : (
             <div className="divide-y divide-slate-200 dark:divide-slate-800">
               {filtered.map((item) => (
-                <article key={item.id} className="py-4 first:pt-0 last:pb-0 space-y-2">
+                <article key={item.id} className="py-4 first:pt-0 last:pb-0 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="text-xs text-slate-500 dark:text-slate-400">
                       <span>{CAT_LABELS[item.category]}</span>
@@ -317,13 +323,13 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
                     </span>
                   </div>
 
-                  <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                  <h3 className="text-base font-semibold text-slate-900 dark:text-slate-50">
                     {item.title}
                   </h3>
                   <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                     {item.description}
                   </p>
-                  <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+                  <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 dark:text-slate-400">
                     <span>
                       Pelapor: {item.reporterName} ({item.houseBlock})
                     </span>
@@ -353,48 +359,100 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
                   )}
 
                   {isAdmin && (
-                    <div className="pt-2 flex flex-col sm:flex-row gap-2">
-                      <input
-                        type="text"
-                        maxLength={500}
-                        value={responseDrafts[item.id] ?? item.adminResponse ?? ''}
-                        onChange={(e) =>
-                          setResponseDrafts((prev) => ({
-                            ...prev,
-                            [item.id]: e.target.value,
-                          }))
-                        }
-                        placeholder="Tulis tanggapan resmi pengurus..."
-                        className="flex-1 px-3 py-1.5 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
-                      />
-                      <div className="flex gap-1.5 shrink-0">
+                    <div className="pt-2 space-y-2">
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="text"
+                          maxLength={500}
+                          value={responseDrafts[item.id] ?? item.adminResponse ?? ''}
+                          onChange={(e) =>
+                            setResponseDrafts((prev) => ({
+                              ...prev,
+                              [item.id]: e.target.value,
+                            }))
+                          }
+                          placeholder="Tulis tanggapan resmi pengurus..."
+                          className="flex-1 px-3 py-1.5 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                        />
+                        <div className="flex flex-wrap gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateComplaint(
+                                item.id,
+                                'diproses',
+                                responseDrafts[item.id] ?? item.adminResponse ?? '',
+                              )
+                            }
+                            className="px-3 py-1.5 text-xs font-medium rounded-lg border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40"
+                          >
+                            Proses
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateComplaint(
+                                item.id,
+                                'selesai',
+                                responseDrafts[item.id] ?? item.adminResponse ?? '',
+                              )
+                            }
+                            className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46]"
+                          >
+                            Selesai
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Cross-Module Admin Escalations */}
+                      <div className="flex flex-wrap items-center gap-3 text-xs pt-1">
                         <button
                           type="button"
-                          onClick={() =>
-                            onUpdateComplaint(
-                              item.id,
-                              'diproses',
-                              responseDrafts[item.id] ?? item.adminResponse ?? '',
-                            )
-                          }
-                          className="px-3 py-1.5 text-xs font-medium rounded-lg border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40"
+                          onClick={() => onEscalateToPoll(item)}
+                          className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400 hover:underline font-medium"
                         >
-                          Proses
+                          <Vote className="w-3.5 h-3.5" />
+                          Ajukan ke Voting Warga
                         </button>
                         <button
                           type="button"
                           onClick={() =>
-                            onUpdateComplaint(
-                              item.id,
-                              'selesai',
-                              responseDrafts[item.id] ?? item.adminResponse ?? '',
-                            )
+                            setActiveRepairId((prev) => (prev === item.id ? null : item.id))
                           }
-                          className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800"
+                          className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 hover:underline font-medium"
                         >
-                          Selesai
+                          <Wallet className="w-3.5 h-3.5" />
+                          Catat Biaya Penanganan ke Kas RT
                         </button>
                       </div>
+
+                      {activeRepairId === item.id && (
+                        <div className="flex items-center gap-2 pt-1">
+                          <input
+                            type="number"
+                            min={1000}
+                            value={repairAmounts[item.id] || ''}
+                            onChange={(e) =>
+                              setRepairAmounts((prev) => ({ ...prev, [item.id]: e.target.value }))
+                            }
+                            placeholder="Nominal biaya perbaikan (Rp)"
+                            className="flex-1 px-3 py-1.5 text-xs font-mono-num rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                          />
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const amt = Number(repairAmounts[item.id]);
+                              if (amt > 0) {
+                                await onRecordRepairExpense(item, amt);
+                                setActiveRepairId(null);
+                              }
+                            }}
+                            className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46]"
+                          >
+                            Catat Pengeluaran
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </article>
@@ -406,8 +464,8 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
 
       {/* Riwayat Sinyal Panik */}
       {isSignedIn && panicAlerts.length > 0 && (
-        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
-          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+        <section className="bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6 space-y-4">
+          <h2 className="font-editorial text-xl font-semibold text-slate-900 dark:text-slate-50">
             Riwayat Sinyal Panik Darurat
           </h2>
           <div className="divide-y divide-slate-200 dark:divide-slate-800">

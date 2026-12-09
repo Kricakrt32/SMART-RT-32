@@ -66,13 +66,13 @@ export const HistoryBackupView: React.FC<HistoryBackupViewProps> = ({
   return (
     <div className="space-y-8">
       {/* Header & Export Buttons */}
-      <section className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
+      <section className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
-            Riwayat Aktivitas & Pencadangan Cloud Otomatis
+          <h1 className="font-editorial text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-50">
+            Riwayat Aktivitas &amp; Pencadangan Cloud Otomatis
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
-            Ekspor catatan aktivitas warga ke format PDF atau Excel serta kelola pencadangan data cloud berkala.
+            Ekspor jejak aktivitas warga ke format PDF atau Excel serta kelola pencadangan data cloud berkala.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -87,7 +87,7 @@ export const HistoryBackupView: React.FC<HistoryBackupViewProps> = ({
           <button
             type="button"
             onClick={() => exportActivityHistoryExcel(filteredLogs)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] transition-colors"
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
             Ekspor Excel
@@ -96,10 +96,10 @@ export const HistoryBackupView: React.FC<HistoryBackupViewProps> = ({
       </section>
 
       {/* Cloud Backup Management */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
+      <section className="bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6 space-y-5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+            <h2 className="font-editorial text-xl font-semibold text-slate-900 dark:text-slate-50">
               Sistem Backup Data Otomatis ke Cloud
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -128,7 +128,7 @@ export const HistoryBackupView: React.FC<HistoryBackupViewProps> = ({
               type="button"
               disabled={backingUp}
               onClick={handleManualBackup}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] disabled:opacity-60"
             >
               <CloudUpload className="w-3.5 h-3.5" />
               {backingUp ? 'Mencadangkan...' : 'Backup Cloud Sekarang'}
@@ -183,9 +183,9 @@ export const HistoryBackupView: React.FC<HistoryBackupViewProps> = ({
       </section>
 
       {/* Activity History Table */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
+      <section className="bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+          <h2 className="font-editorial text-xl font-semibold text-slate-900 dark:text-slate-50">
             Log Riwayat Aktivitas RT 32
           </h2>
           <select

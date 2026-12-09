@@ -2,11 +2,13 @@ import React, { useMemo, useState } from 'react';
 import { Search, X, ArrowRight } from 'lucide-react';
 import type {
   ActivityEvent,
+  ActivityLog,
   Announcement,
   CashTransaction,
   Complaint,
   EmergencyContact,
   ForumPost,
+  GuestbookEntry,
   NavTab,
   Poll,
 } from '../types';
@@ -23,6 +25,8 @@ interface QuickSearchModalProps {
   complaints: Complaint[];
   forumPosts: ForumPost[];
   polls: Poll[];
+  guestbookEntries: GuestbookEntry[];
+  activityLogs: ActivityLog[];
 }
 
 interface SearchHit {
@@ -44,6 +48,8 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
   complaints,
   forumPosts,
   polls,
+  guestbookEntries,
+  activityLogs,
 }) => {
   const [queryText, setQueryText] = useState('');
 
@@ -135,22 +141,57 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
       }
     });
 
-    return hits.slice(0, 14);
-  }, [queryText, announcements, activities, contacts, transactions, complaints, forumPosts, polls]);
+    guestbookEntries.forEach((g) => {
+      if (!q || g.visitorName.toLowerCase().includes(q) || g.hostBlock.toLowerCase().includes(q)) {
+        hits.push({
+          id: `gst_${g.id}`,
+          category: 'Buku Tamu',
+          title: `${g.visitorName} → ${g.hostName} (${g.hostBlock})`,
+          subtitle: `${g.purpose} · ${g.status}`,
+          tab: 'buku_tamu',
+        });
+      }
+    });
+
+    activityLogs.forEach((l) => {
+      if (!q || l.action.toLowerCase().includes(q) || l.actorName.toLowerCase().includes(q)) {
+        hits.push({
+          id: `log_${l.id}`,
+          category: 'Riwayat Aktivitas',
+          title: l.action,
+          subtitle: `${l.module} · ${l.actorName}`,
+          tab: 'riwayat',
+        });
+      }
+    });
+
+    return hits.slice(0, 16);
+  }, [
+    queryText,
+    announcements,
+    activities,
+    contacts,
+    transactions,
+    complaints,
+    forumPosts,
+    polls,
+    guestbookEntries,
+    activityLogs,
+  ]);
 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 bg-slate-950/60 backdrop-blur-xs p-4">
-      <div className="w-full max-w-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl overflow-hidden">
-        <div className="flex items-center gap-3 px-4 py-3 border-b border-slate-200 dark:border-slate-800">
+    <div className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 bg-slate-950/65 backdrop-blur-xs p-4">
+      <div className="w-full max-w-2xl bg-white dark:bg-[#0D131F] border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl overflow-hidden">
+        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-slate-200 dark:border-slate-800">
           <Search className="w-4 h-4 text-slate-400 shrink-0" />
           <input
             type="text"
             autoFocus
             value={queryText}
             onChange={(e) => setQueryText(e.target.value)}
-            placeholder="Cari pengumuman, kas RT, kontak darurat, kegiatan, pengaduan, forum..."
+            placeholder="Cari pengumuman, kas RT, kontak darurat, pengaduan, forum, tamu, aktivitas..."
             className="w-full bg-transparent text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
           />
           <button

@@ -1,11 +1,12 @@
-import React, { useState } from 'react';
-import { LogOut, UserPlus } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { LogOut, MessageCircle, Search, UserPlus } from 'lucide-react';
 import type { GuestbookEntry } from '../types';
-import { formatDateTimeID } from '../utils/format';
+import { buildWhatsAppLink, formatDateTimeID } from '../utils/format';
 
 interface GuestbookViewProps {
   isSignedIn: boolean;
   onRequireLogin: () => void;
+  rtWhatsapp: string;
   entries: GuestbookEntry[];
   onCheckIn: (data: {
     visitorName: string;
@@ -21,6 +22,7 @@ interface GuestbookViewProps {
 export const GuestbookView: React.FC<GuestbookViewProps> = ({
   isSignedIn,
   onRequireLogin,
+  rtWhatsapp,
   entries,
   onCheckIn,
   onCheckOut,
@@ -32,6 +34,24 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
   const [purpose, setPurpose] = useState('');
   const [vehiclePlate, setVehiclePlate] = useState('');
   const [busy, setBusy] = useState(false);
+  const [filterText, setFilterText] = useState('');
+
+  const activeCount = useMemo(
+    () => entries.filter((e) => e.status === 'berkunjung').length,
+    [entries],
+  );
+
+  const filteredEntries = useMemo(() => {
+    const q = filterText.trim().toLowerCase();
+    if (!q) return entries;
+    return entries.filter(
+      (e) =>
+        e.visitorName.toLowerCase().includes(q) ||
+        e.hostName.toLowerCase().includes(q) ||
+        e.hostBlock.toLowerCase().includes(q) ||
+        (e.vehiclePlate || '').toLowerCase().includes(q),
+    );
+  }, [entries, filterText]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,19 +82,35 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
 
   return (
     <div className="space-y-8">
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
-          Buku Tamu Digital RT 32
-        </h1>
-        <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
-          Catat tamu, kurir, atau kerabat yang berkunjung ke lingkungan RT 32 demi ketertiban dan keamanan bersama.
-        </p>
+      <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6">
+        <div>
+          <h1 className="font-editorial text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-50">
+            Buku Tamu Digital RT 32
+          </h1>
+          <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
+            Pencatatan tamu, kurir, dan kerabat dengan notifikasi konfirmasi ke tuan rumah via WhatsApp.
+          </p>
+        </div>
+        <div className="flex items-center gap-6 shrink-0 text-right">
+          <div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">Sedang Berkunjung</div>
+            <div className="text-2xl font-bold font-mono-num text-emerald-700 dark:text-emerald-400">
+              {activeCount}
+            </div>
+          </div>
+          <div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">Total Catatan</div>
+            <div className="text-2xl font-bold font-mono-num text-slate-900 dark:text-slate-50">
+              {entries.length}
+            </div>
+          </div>
+        </div>
       </section>
 
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Form Tamu Masuk */}
-        <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
-          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+        <div className="lg:col-span-5 bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6 space-y-4">
+          <h2 className="font-editorial text-xl font-semibold text-slate-900 dark:text-slate-50">
             Registrasi Tamu Berkunjung
           </h2>
 
@@ -178,7 +214,7 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
             <button
               type="submit"
               disabled={busy}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-60 transition-colors"
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] disabled:opacity-60 transition-colors"
             >
               <UserPlus className="w-4 h-4" />
               {busy
@@ -191,10 +227,24 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
         </div>
 
         {/* Daftar Buku Tamu */}
-        <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
-          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-            Catatan Kunjungan Tamu
-          </h2>
+        <div className="lg:col-span-7 bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <h2 className="font-editorial text-xl font-semibold text-slate-900 dark:text-slate-50">
+              Catatan Kunjungan Tamu
+            </h2>
+            {isSignedIn && entries.length > 0 && (
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={filterText}
+                  onChange={(e) => setFilterText(e.target.value)}
+                  placeholder="Cari nama, blok, plat..."
+                  className="pl-8 pr-3 py-1.5 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                />
+              </div>
+            )}
+          </div>
 
           {!isSignedIn ? (
             <div className="py-10 text-center space-y-3">
@@ -204,18 +254,18 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
               <button
                 type="button"
                 onClick={onRequireLogin}
-                className="px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800"
+                className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46]"
               >
                 Masuk Sekarang
               </button>
             </div>
-          ) : entries.length === 0 ? (
+          ) : filteredEntries.length === 0 ? (
             <p className="py-8 text-sm text-slate-500 dark:text-slate-400">
-              Belum ada tamu yang tercatat.
+              Tidak ada tamu yang cocok atau belum ada kunjungan tercatat.
             </p>
           ) : (
             <div className="divide-y divide-slate-200 dark:divide-slate-800">
-              {entries.map((entry) => (
+              {filteredEntries.map((entry) => (
                 <div key={entry.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="space-y-0.5">
                     <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -233,7 +283,19 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
                       {entry.checkOutAt ? ` · Keluar: ${formatDateTimeID(entry.checkOutAt)}` : ''}
                     </div>
                   </div>
-                  <div className="shrink-0">
+                  <div className="flex items-center gap-2 shrink-0">
+                    <a
+                      href={buildWhatsAppLink(
+                        rtWhatsapp,
+                        `*INFO BUKU TAMU RT 32*\nTamu: ${entry.visitorName}\nTujuan: ${entry.hostName} (${entry.hostBlock})\nKeperluan: ${entry.purpose}`,
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="Kabari via WhatsApp"
+                      className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                    </a>
                     {entry.status === 'berkunjung' ? (
                       <button
                         type="button"
@@ -245,7 +307,7 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
                       </button>
                     ) : (
                       <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                        Kunjungan Selesai
+                        Selesai
                       </span>
                     )}
                   </div>
