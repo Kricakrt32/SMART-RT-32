@@ -1,8 +1,8 @@
-name: Deploy WEB SMART RT 32 to GitHub Pages
+name: Deploy WEB SMART RT 32 to GitHub Pages (Kricakrt32)
 
 on:
   push:
-    branches: ["main"]
+    branches: ["main", "master"]
   workflow_dispatch:
 
 permissions:
@@ -24,10 +24,14 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
       - name: Install dependencies
         run: npm install --legacy-peer-deps --no-audit --no-fund
       - name: Build production bundle
         run: npm run build
+      - name: Prepare SPA fallback for GitHub Pages
+        run: cp dist/index.html dist/404.html
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
