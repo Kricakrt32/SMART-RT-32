@@ -651,7 +651,7 @@ service cloud.firestore {
         && isValidCloudBackup(incoming())
         && incoming().createdByUid == request.auth.uid
         && incoming().createdAt == request.time
-        && (incoming().triggerMode == 'otomatis' || isAdmin());
+        && incoming().triggerMode in ['otomatis', 'manual'];
       allow delete: if isValidId(backupId) && isAdmin();
     }
   }

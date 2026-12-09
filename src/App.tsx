@@ -339,7 +339,49 @@ export default function App() {
       },
     );
 
-    return unsubAnn;
+    const cashQuery = query(
+      collection(db, 'cash_transactions'),
+      where('visibility', '==', 'rt32_public'),
+      limit(80),
+    );
+    const unsubCash = onSnapshot(
+      cashQuery,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() } as CashTransaction))
+          .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime());
+        if (list.length > 0) setHasFirestorePublicData(true);
+        setTransactions(list.length ? list : (INITIAL_CASH as CashTransaction[]));
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'cash_transactions');
+      },
+    );
+
+    const pollQuery = query(
+      collection(db, 'polls'),
+      where('visibility', '==', 'rt32_public'),
+      limit(20),
+    );
+    const unsubPolls = onSnapshot(
+      pollQuery,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() } as Poll))
+          .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime());
+        if (list.length > 0) setHasFirestorePublicData(true);
+        setPolls(list.length ? list : (INITIAL_POLLS as Poll[]));
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'polls');
+      },
+    );
+
+    return () => {
+      unsubAnn();
+      unsubCash();
+      unsubPolls();
+    };
   }, [authReady, loadPublicCollections, pushToast, triggerBrowserPush]);
 
   const loadPrivateCollections = useCallback(async () => {
@@ -660,34 +702,51 @@ export default function App() {
     familyCount: number;
   }) => {
     if (!user) return;
-    const batch = writeBatch(db);
     const pubRef = doc(db, 'users', user.uid);
     const privRef = doc(db, 'users', user.uid, 'private', 'info');
 
-    const nextRole = profile?.role || (isAdmin ? 'pengurus' : 'warga');
-    batch.set(
-      pubRef,
-      {
-        uid: user.uid,
-        displayName: clampText(data.displayName, 80),
-        houseBlock: clampText(data.houseBlock, 32),
-        role: nextRole,
-        createdAt: profile?.createdAt || serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true },
-    );
-
-    batch.set(privRef, {
-      uid: user.uid,
-      email: clampText(user.email || '', 160),
-      whatsappNumber: clampText(data.whatsappNumber, 24),
-      fullAddress: clampText(data.fullAddress, 200),
-      familyCount: data.familyCount,
-      updatedAt: serverTimestamp(),
-    });
-
     try {
+      const [pubSnap, privSnap] = await Promise.all([getDoc(pubRef), getDoc(privRef)]);
+      const batch = writeBatch(db);
+      const nextRole = profile?.role || (isAdmin ? 'pengurus' : 'warga');
+
+      if (pubSnap.exists()) {
+        batch.update(pubRef, {
+          displayName: clampText(data.displayName, 80),
+          houseBlock: clampText(data.houseBlock, 32),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(pubRef, {
+          uid: user.uid,
+          displayName: clampText(data.displayName, 80),
+          houseBlock: clampText(data.houseBlock, 32),
+          role: nextRole,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      const privPayload = {
+        uid: user.uid,
+        email: clampText(user.email || '', 160),
+        whatsappNumber: clampText(data.whatsappNumber, 24),
+        fullAddress: clampText(data.fullAddress, 200),
+        familyCount: data.familyCount,
+        updatedAt: serverTimestamp(),
+      };
+      if (privSnap.exists()) {
+        batch.update(privRef, {
+          email: privPayload.email,
+          whatsappNumber: privPayload.whatsappNumber,
+          fullAddress: privPayload.fullAddress,
+          familyCount: privPayload.familyCount,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(privRef, privPayload);
+      }
+
       await batch.commit();
       setProfile((prev) => ({
         uid: user.uid,
@@ -712,39 +771,39 @@ export default function App() {
     if (!user || !isAdmin) return;
     const batch = writeBatch(db);
 
-    INITIAL_ANNOUNCEMENTS.forEach((ann) => {
-      batch.set(doc(db, 'announcements', ann.id), {
-        ...ann,
+    INITIAL_ANNOUNCEMENTS.forEach(({ id, ...rest }) => {
+      batch.set(doc(db, 'announcements', id), {
+        ...rest,
         authorUid: user.uid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     });
-    INITIAL_ACTIVITIES.forEach((act) => {
-      batch.set(doc(db, 'activities', act.id), {
-        ...act,
+    INITIAL_ACTIVITIES.forEach(({ id, ...rest }) => {
+      batch.set(doc(db, 'activities', id), {
+        ...rest,
         organizerUid: user.uid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     });
-    INITIAL_CONTACTS.forEach((cnt) => {
-      batch.set(doc(db, 'emergency_contacts', cnt.id), {
-        ...cnt,
+    INITIAL_CONTACTS.forEach(({ id, ...rest }) => {
+      batch.set(doc(db, 'emergency_contacts', id), {
+        ...rest,
         createdAt: serverTimestamp(),
       });
     });
-    INITIAL_CASH.forEach((tx) => {
-      batch.set(doc(db, 'cash_transactions', tx.id), {
-        ...tx,
+    INITIAL_CASH.forEach(({ id, ...rest }) => {
+      batch.set(doc(db, 'cash_transactions', id), {
+        ...rest,
         recordedByUid: user.uid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     });
-    INITIAL_POLLS.forEach((poll) => {
-      batch.set(doc(db, 'polls', poll.id), {
-        ...poll,
+    INITIAL_POLLS.forEach(({ id, ...rest }) => {
+      batch.set(doc(db, 'polls', id), {
+        ...rest,
         totalVotes: 0,
         optionCounts: { opt_1: 0, opt_2: 0, opt_3: 0 },
         createdByUid: user.uid,
@@ -752,9 +811,9 @@ export default function App() {
         updatedAt: serverTimestamp(),
       });
     });
-    INITIAL_FORUM.forEach((post) => {
-      batch.set(doc(db, 'forum_posts', post.id), {
-        ...post,
+    INITIAL_FORUM.forEach(({ id, ...rest }) => {
+      batch.set(doc(db, 'forum_posts', id), {
+        ...rest,
         replyCount: 0,
         status: 'terbuka',
         authorUid: user.uid,
@@ -917,8 +976,8 @@ export default function App() {
         visibility: 'rt32_public',
         type: 'income',
         category: 'iuran_warga',
-        title: `Iuran ${payment.month} — ${payment.residentName} (${payment.houseBlock})`,
-        description: `Pembayaran digital ${payment.method} · Ref ${payment.referenceCode}`,
+        title: clampText(`Iuran ${payment.month} — ${payment.residentName} (${payment.houseBlock})`, 120),
+        description: clampText(`Pembayaran digital ${payment.method} · Ref ${payment.referenceCode}`, 400),
         amount: payment.amount,
         month: payment.month,
         recordedByUid: user.uid,
@@ -1150,6 +1209,14 @@ export default function App() {
 
   const handleCreateReply = async (postId: string, content: string) => {
     if (!user) return;
+    if (!hasFirestorePublicData && postId === 'post_lampu_blok_c') {
+      pushToast(
+        'Menunggu Inisialisasi Data',
+        'Pengurus RT perlu mengklik "Inisialisasi Data RT 32" di Beranda agar diskusi contoh aktif di database.',
+        'warning',
+      );
+      return;
+    }
     const replyId = generateSafeId('rep');
     const authorName = clampText(profile?.displayName || user.displayName || 'Warga RT 32', 80);
     const authorRole = isAdmin ? 'pengurus' : 'warga';
@@ -1240,6 +1307,14 @@ export default function App() {
 
   const handleCastVote = async (poll: Poll, optionId: string) => {
     if (!user) return;
+    if (!hasFirestorePublicData && poll.id === 'poll_cctv_blok') {
+      pushToast(
+        'Menunggu Inisialisasi Data',
+        'Pengurus RT perlu mengklik "Inisialisasi Data RT 32" di Beranda agar jajak pendapat aktif di database.',
+        'warning',
+      );
+      return;
+    }
     const batch = writeBatch(db);
     batch.set(doc(db, 'polls', poll.id, 'votes', user.uid), {
       voterUid: user.uid,

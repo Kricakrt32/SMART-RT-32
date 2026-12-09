@@ -23,6 +23,9 @@ import type {
   PanicAlert,
 } from '../types';
 import { buildWhatsAppLink, formatDateTimeID, formatRupiah } from '../utils/format';
+import heroCommunityImg from '../assets/images/hero_rt32_community_1796786241082.jpg';
+import activityGotongRoyongImg from '../assets/images/activity_gotong_royong_1796786240650.jpg';
+import activityPosKamlingImg from '../assets/images/activity_pos_kamling_1796786242225.jpg';
 
 interface HomeViewProps {
   isAdmin: boolean;
@@ -276,7 +279,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <div className="lg:col-span-5 relative rounded-xl overflow-hidden border border-slate-200/90 dark:border-slate-800/80 min-h-[260px] lg:min-h-[320px] bg-slate-200 dark:bg-slate-900">
           {!heroImgError ? (
             <img
-              src="/src/assets/images/hero_rt32_community_1796786241082.jpg"
+              src={heroCommunityImg}
               alt="Balai Warga dan lingkungan hijau WEB SMART RT 32"
               referrerPolicy="no-referrer"
               onError={() => setHeroImgError(true)}
@@ -599,10 +602,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
           <div className="space-y-4">
             {activities.map((act, index) => {
-              const imgPath =
-                index % 2 === 0
-                  ? '/src/assets/images/activity_gotong_royong_1796786240650.jpg'
-                  : '/src/assets/images/activity_pos_kamling_1796786242225.jpg';
+              const imgPath = index % 2 === 0 ? activityGotongRoyongImg : activityPosKamlingImg;
               return (
                 <div
                   key={act.id}
