@@ -89,7 +89,7 @@ export const FinanceCharts: React.FC<FinanceChartsProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-4 items-end pt-2 min-h-[170px]">
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-3 items-end pt-2 min-h-[170px]">
           {monthlySeries.map((item) => {
             const incH = Math.max(6, Math.round((item.income / maxMonthlyVal) * 116));
             const expH = Math.max(6, Math.round((item.expense / maxMonthlyVal) * 116));
@@ -97,26 +97,26 @@ export const FinanceCharts: React.FC<FinanceChartsProps> = ({
             return (
               <div
                 key={item.month}
-                className={`p-2.5 rounded-lg border transition-colors ${
+                className={`min-w-0 p-2 rounded-lg border transition-colors ${
                   isSelected
                     ? 'border-emerald-700/40 bg-emerald-50/40 dark:bg-emerald-950/20'
                     : 'border-transparent'
                 }`}
               >
-                <div className="h-32 flex items-end justify-center gap-2">
+                <div className="h-32 flex items-end justify-center gap-1.5">
                   <div
                     title={`Pemasukan: ${formatRupiah(item.income)}`}
-                    className="w-4 rounded-t-sm bg-emerald-600 dark:bg-emerald-500 transition-all"
+                    className="w-3.5 rounded-t-sm bg-emerald-600 dark:bg-emerald-500 transition-all"
                     style={{ height: `${incH}px` }}
                   />
                   <div
                     title={`Pengeluaran: ${formatRupiah(item.expense)}`}
-                    className="w-4 rounded-t-sm bg-amber-600 dark:bg-amber-500 transition-all"
+                    className="w-3.5 rounded-t-sm bg-amber-600 dark:bg-amber-500 transition-all"
                     style={{ height: `${expH}px` }}
                   />
                 </div>
-                <div className="mt-2.5 text-center">
-                  <div className="text-[11px] font-mono-num font-semibold text-slate-800 dark:text-slate-200">
+                <div className="mt-2.5 text-center min-w-0">
+                  <div className="text-[11px] font-mono-num font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap">
                     {item.month}
                   </div>
                   <div className="text-[10px] font-mono-num text-slate-500 dark:text-slate-400 truncate">

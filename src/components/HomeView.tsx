@@ -232,40 +232,40 @@ export const HomeView: React.FC<HomeViewProps> = ({
       {/* Executive Hero Split */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         <div className="lg:col-span-7 bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6 sm:p-8 flex flex-col justify-between gap-6">
-          <div className="space-y-4">
+          <div className="space-y-3.5">
             <p className="text-xs font-semibold text-amber-700 dark:text-amber-400 tracking-wide">
-              Portal Resmi Terpadu · Rukun Tetangga 32
+              WEB SMART RT 32 · Portal Resmi Rukun Tetangga 32
             </p>
-            <h1 className="font-editorial text-3xl sm:text-4xl lg:text-[40px] font-bold tracking-tight text-slate-900 dark:text-slate-50 text-balance leading-[1.15]">
+            <h1 className="font-editorial text-2xl sm:text-3xl lg:text-[38px] font-bold tracking-tight text-slate-900 dark:text-slate-50 text-balance leading-[1.18]">
               Tata Kelola Warga Modern, Kas Transparan, dan Keamanan Terintegrasi
             </h1>
-            <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-2xl">
-              Satu ekosistem digital eksklusif untuk pembayaran iuran QRIS &amp; Virtual Account, laporan keuangan real-time berstandar audit, pengaduan berintegrasi WhatsApp, tombol panik 24 jam, musyawarah warga, dan buku tamu terhubung.
+            <p className="text-sm sm:text-[15px] text-slate-600 dark:text-slate-300 leading-relaxed max-w-2xl">
+              Ekosistem digital terpadu untuk pembayaran iuran QRIS &amp; Virtual Account, laporan keuangan real-time berstandar audit, pengaduan berintegrasi WhatsApp, tombol panik 24 jam, musyawarah warga, dan buku tamu digital.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 pt-2">
+          <div className="flex flex-wrap items-center gap-3 pt-1">
             <button
               type="button"
               onClick={() => onNavigate('keuangan')}
-              className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-2 h-10 px-5 text-sm font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] transition-colors whitespace-nowrap shrink-0 leading-none"
             >
-              <Wallet className="w-4 h-4" />
-              Bayar Iuran &amp; Kas
+              <Wallet className="w-4 h-4 shrink-0" />
+              <span>Bayar Iuran &amp; Kas</span>
             </button>
             <button
               type="button"
               onClick={onOpenPanic}
-              className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold rounded-lg bg-red-600 text-white hover:bg-red-700 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-2 h-10 px-5 text-sm font-semibold rounded-lg bg-red-600 text-white hover:bg-red-700 transition-colors whitespace-nowrap shrink-0 leading-none"
             >
-              <ShieldAlert className="w-4 h-4" />
-              Tombol Panik SOS
+              <ShieldAlert className="w-4 h-4 shrink-0" />
+              <span>Tombol Panik SOS</span>
             </button>
             {isAdmin && needsSeeding && onSeedInitialData && (
               <button
                 type="button"
                 onClick={onSeedInitialData}
-                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-lg border border-amber-600/40 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30 transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center justify-center gap-2 h-10 px-4 text-sm font-medium rounded-lg border border-amber-600/40 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30 transition-colors whitespace-nowrap shrink-0 leading-none"
               >
                 Inisialisasi Data RT 32
               </button>
@@ -273,23 +273,23 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </div>
 
-        <div className="lg:col-span-5 relative rounded-xl overflow-hidden border border-slate-200/90 dark:border-slate-800/80 min-h-[250px] lg:min-h-full bg-slate-200 dark:bg-slate-900">
+        <div className="lg:col-span-5 relative rounded-xl overflow-hidden border border-slate-200/90 dark:border-slate-800/80 min-h-[260px] lg:min-h-[320px] bg-slate-200 dark:bg-slate-900">
           {!heroImgError ? (
             <img
               src="/src/assets/images/hero_rt32_community_1796786241082.jpg"
-              alt="Balai Warga dan lingkungan hijau RT 32"
+              alt="Balai Warga dan lingkungan hijau WEB SMART RT 32"
               referrerPolicy="no-referrer"
               onError={() => setHeroImgError(true)}
-              className="w-full h-full object-cover"
+              className="absolute inset-0 w-full h-full object-cover"
             />
           ) : (
-            <div className="w-full h-full flex items-center justify-center p-6 bg-gradient-to-br from-emerald-950 to-slate-950 text-white">
-              <span className="font-editorial text-xl font-semibold">Balai Warga RT 32</span>
+            <div className="absolute inset-0 w-full h-full flex items-center justify-center p-6 bg-gradient-to-br from-emerald-950 to-slate-950 text-white">
+              <span className="font-editorial text-xl font-semibold">WEB SMART RT 32</span>
             </div>
           )}
-          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/30 to-transparent flex items-end p-6">
-            <div className="text-white space-y-1">
-              <div className="text-xs text-amber-300 font-medium">Balai Warga &amp; Lingkungan RT 32</div>
+          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/25 to-transparent flex items-end p-6">
+            <div className="text-white space-y-1 min-w-0">
+              <div className="text-xs text-amber-300 font-medium">WEB SMART RT 32 · Balai Warga</div>
               <div className="text-sm font-semibold leading-snug">
                 Terhubung otomatis dengan pencadangan cloud &amp; notifikasi push real-time
               </div>
@@ -299,20 +299,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </section>
 
       {/* Executive Cross-Module KPI Strip */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <button
           type="button"
           onClick={() => onNavigate('keuangan')}
-          className="text-left bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-5 hover:border-emerald-700/50 transition-colors group"
+          className="text-left min-w-0 bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-5 hover:border-emerald-700/50 transition-colors group"
         >
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>Saldo Kas Real-Time</span>
-            <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-emerald-600 transition-colors" />
+          <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <span className="truncate">Saldo Kas Real-Time</span>
+            <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-emerald-600 transition-colors shrink-0" />
           </div>
-          <div className="mt-2 text-2xl font-bold text-slate-900 dark:text-slate-50 font-mono-num">
+          <div className="mt-2 text-xl xl:text-2xl font-bold text-slate-900 dark:text-slate-50 font-mono-num whitespace-nowrap truncate">
             {formatRupiah(netCashBalance)}
           </div>
-          <div className="mt-1 text-xs text-emerald-700 dark:text-emerald-400">
+          <div className="mt-1 text-xs text-emerald-700 dark:text-emerald-400 truncate">
             Audit terbuka · Unduh PDF &amp; Excel
           </div>
         </button>
@@ -320,16 +320,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <button
           type="button"
           onClick={() => onNavigate('layanan')}
-          className="text-left bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-5 hover:border-emerald-700/50 transition-colors group"
+          className="text-left min-w-0 bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-5 hover:border-emerald-700/50 transition-colors group"
         >
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>Pengaduan &amp; Respon</span>
-            <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-emerald-600 transition-colors" />
+          <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <span className="truncate">Pengaduan &amp; Respon</span>
+            <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-emerald-600 transition-colors shrink-0" />
           </div>
-          <div className="mt-2 text-2xl font-bold text-slate-900 dark:text-slate-50 font-mono-num">
+          <div className="mt-2 text-xl xl:text-2xl font-bold text-slate-900 dark:text-slate-50 font-mono-num whitespace-nowrap">
             {openComplaintsCount} <span className="text-sm font-normal text-slate-500">aktif</span>
           </div>
-          <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          <div className="mt-1 text-xs text-slate-500 dark:text-slate-400 truncate">
             Notifikasi WhatsApp ke pengurus
           </div>
         </button>
@@ -337,16 +337,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <button
           type="button"
           onClick={() => onNavigate('forum')}
-          className="text-left bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-5 hover:border-emerald-700/50 transition-colors group"
+          className="text-left min-w-0 bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-5 hover:border-emerald-700/50 transition-colors group"
         >
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>Voting &amp; Musyawarah</span>
-            <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-emerald-600 transition-colors" />
+          <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <span className="truncate">Voting &amp; Musyawarah</span>
+            <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-emerald-600 transition-colors shrink-0" />
           </div>
-          <div className="mt-2 text-2xl font-bold text-slate-900 dark:text-slate-50 font-mono-num">
+          <div className="mt-2 text-xl xl:text-2xl font-bold text-slate-900 dark:text-slate-50 font-mono-num whitespace-nowrap">
             {activePollsCount} <span className="text-sm font-normal text-slate-500">jajak aktif</span>
           </div>
-          <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          <div className="mt-1 text-xs text-slate-500 dark:text-slate-400 truncate">
             Keputusan bersama 1 warga 1 suara
           </div>
         </button>
@@ -354,13 +354,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <button
           type="button"
           onClick={() => onNavigate('buku_tamu')}
-          className="text-left bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-5 hover:border-emerald-700/50 transition-colors group"
+          className="text-left min-w-0 bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-5 hover:border-emerald-700/50 transition-colors group"
         >
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>Tamu &amp; Backup Cloud</span>
-            <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-emerald-600 transition-colors" />
+          <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <span className="truncate">Tamu &amp; Backup Cloud</span>
+            <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-emerald-600 transition-colors shrink-0" />
           </div>
-          <div className="mt-2 text-2xl font-bold text-slate-900 dark:text-slate-50 font-mono-num">
+          <div className="mt-2 text-xl xl:text-2xl font-bold text-slate-900 dark:text-slate-50 font-mono-num whitespace-nowrap">
             {activeGuestsCount} <span className="text-sm font-normal text-slate-500">tamu aktif</span>
           </div>
           <div className="mt-1 text-xs text-amber-700 dark:text-amber-400 truncate">
@@ -371,9 +371,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
       {/* Pengumuman Penting & Informasi Kegiatan */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-7 bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6 space-y-5">
-          <div className="flex items-center justify-between gap-4">
-            <div>
+        <div className="lg:col-span-7 min-w-0 bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
               <h2 className="font-editorial text-xl font-semibold text-slate-900 dark:text-slate-50">
                 Pengumuman Penting Pengurus
               </h2>
@@ -385,10 +385,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowAnnForm((v) => !v)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] transition-colors whitespace-nowrap shrink-0 leading-none"
               >
-                <Plus className="w-3.5 h-3.5" />
-                Buat Pengumuman
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span>Buat Pengumuman</span>
               </button>
             )}
           </div>
@@ -419,11 +419,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 className="w-full px-3 py-2 text-sm rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100"
               />
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                   <select
                     value={annPriority}
                     onChange={(e) => setAnnPriority(e.target.value as AnnouncementPriority)}
-                    className="px-3 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200"
+                    className="h-9 px-3 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200"
                   >
                     <option value="penting">Penting (Push Instan)</option>
                     <option value="kegiatan">Info Kegiatan</option>
@@ -442,10 +442,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <button
                   type="submit"
                   disabled={busyAnn}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] disabled:opacity-60"
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-4 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] disabled:opacity-60 whitespace-nowrap leading-none"
                 >
-                  <Send className="w-3.5 h-3.5" />
-                  {busyAnn ? 'Menerbitkan...' : 'Terbitkan'}
+                  <Send className="w-3.5 h-3.5 shrink-0" />
+                  <span>{busyAnn ? 'Menerbitkan...' : 'Terbitkan'}</span>
                 </button>
               </div>
             </form>
@@ -459,7 +459,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             ) : (
               announcements.map((ann) => (
                 <article key={ann.id} className="py-4 first:pt-0 last:pb-0 space-y-2">
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
                     <span
                       className={
                         ann.priority === 'penting'
@@ -474,7 +474,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     <span aria-hidden="true">·</span>
                     <span className="font-mono-num">{formatDateTimeID(ann.createdAt)}</span>
                   </div>
-                  <h3 className="text-base font-semibold text-slate-900 dark:text-slate-50">
+                  <h3 className="text-base font-semibold text-slate-900 dark:text-slate-50 leading-snug">
                     {ann.title}
                   </h3>
                   <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
@@ -482,19 +482,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   </p>
                   <div className="flex flex-wrap items-center gap-4 pt-1 text-xs">
                     {ann.pushDispatched && (
-                      <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400">
-                        <BellRing className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                        Notifikasi Push Aktif
+                      <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                        <BellRing className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <span>Notifikasi Push Aktif</span>
                       </span>
                     )}
                     <a
-                      href={buildWhatsAppLink('', `*PENGUMUMAN RESMI RT 32*\n${ann.title}\n\n${ann.content}`)}
+                      href={buildWhatsAppLink('', `*PENGUMUMAN RESMI WEB SMART RT 32*\n${ann.title}\n\n${ann.content}`)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 hover:underline font-medium"
+                      className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 hover:underline font-medium"
                     >
-                      <MessageCircle className="w-3.5 h-3.5" />
-                      Bagikan ke WhatsApp
+                      <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>Bagikan ke WhatsApp</span>
                     </a>
                   </div>
                 </article>
@@ -504,9 +504,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
 
         {/* Informasi Kegiatan Warga */}
-        <div className="lg:col-span-5 bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6 space-y-5">
+        <div className="lg:col-span-5 min-w-0 bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6 space-y-5">
           <div className="flex items-center justify-between gap-3">
-            <div>
+            <div className="min-w-0">
               <h2 className="font-editorial text-xl font-semibold text-slate-900 dark:text-slate-50">
                 Agenda Kegiatan Warga
               </h2>
@@ -518,10 +518,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowActForm((v) => !v)}
-                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
+                className="inline-flex items-center justify-center gap-1 h-9 px-3 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 leading-none"
               >
-                <Plus className="w-3.5 h-3.5" />
-                Agenda
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span>Agenda</span>
               </button>
             )}
           </div>
@@ -590,7 +590,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               />
               <button
                 type="submit"
-                className="w-full py-2 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46]"
+                className="w-full h-9 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46]"
               >
                 Simpan Kegiatan
               </button>
@@ -608,22 +608,22 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   key={act.id}
                   className="border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden"
                 >
-                  <div className="h-36 bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                  <div className="relative h-36 bg-slate-200 dark:bg-slate-800 overflow-hidden">
                     <img
                       src={imgPath}
                       alt={act.title}
                       referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
+                      className="absolute inset-0 w-full h-full object-cover"
                     />
                   </div>
                   <div className="p-4 space-y-2">
-                    <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                      <Calendar className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+                      <Calendar className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                       <span>{act.eventDate}</span>
                       <span aria-hidden="true">·</span>
                       <span className="font-mono-num">{act.eventTime}</span>
                     </div>
-                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 leading-snug">
                       {act.title}
                     </h3>
                     <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
@@ -631,7 +631,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     </p>
                     <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 pt-1">
                       <MapPin className="w-3.5 h-3.5 shrink-0" />
-                      <span>{act.location}</span>
+                      <span className="truncate">{act.location}</span>
                     </div>
                   </div>
                 </div>
@@ -644,7 +644,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       {/* Direktori Kontak Darurat */}
       <section className="bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
+          <div className="min-w-0">
             <h2 className="font-editorial text-xl font-semibold text-slate-900 dark:text-slate-50">
               Direktori Kontak Darurat &amp; Pengurus RT 32
             </h2>
@@ -652,8 +652,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
               Akses cepat telepon dan WhatsApp siaga lingkungan
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 overflow-x-auto">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 overflow-x-auto max-w-full">
               {(
                 [
                   ['all', 'Semua'],
@@ -667,7 +667,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   key={key}
                   type="button"
                   onClick={() => setContactFilter(key)}
-                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 leading-none ${
                     contactFilter === key
                       ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -681,10 +681,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowCntForm((v) => !v)}
-                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] whitespace-nowrap shrink-0"
+                className="inline-flex items-center justify-center gap-1 h-9 px-3 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] whitespace-nowrap shrink-0 leading-none"
               >
-                <Plus className="w-3.5 h-3.5" />
-                Kontak
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span>Kontak</span>
               </button>
             )}
           </div>
@@ -742,11 +742,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 value={cntHours}
                 onChange={(e) => setCntHours(e.target.value)}
                 placeholder="Jam siaga"
-                className="flex-1 px-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                className="flex-1 min-w-0 px-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
               />
               <button
                 type="submit"
-                className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] shrink-0"
+                className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] shrink-0 whitespace-nowrap"
               >
                 Simpan
               </button>
@@ -754,43 +754,43 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </form>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
           {filteredContacts.map((c) => (
             <div
               key={c.id}
-              className="p-4 rounded-lg border border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-3"
+              className="min-w-0 p-4 rounded-lg border border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-3"
             >
-              <div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">
+              <div className="min-w-0">
+                <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
                   {CONTACT_CAT_LABEL[c.category]} · {c.availableHours || 'Siaga'}
                 </div>
-                <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 mt-1">
+                <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 mt-1 truncate">
                   {c.name}
                 </div>
-                <div className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                <div className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 truncate">
                   {c.role}
                 </div>
-                <div className="text-sm font-mono-num font-semibold text-slate-900 dark:text-slate-100 mt-2">
+                <div className="text-sm font-mono-num font-semibold text-slate-900 dark:text-slate-100 mt-2 truncate">
                   {c.phone}
                 </div>
               </div>
               <div className="flex items-center gap-2 pt-1">
                 <a
                   href={`tel:${c.phone}`}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  className="flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 h-8 px-2.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap leading-none"
                 >
-                  <Phone className="w-3.5 h-3.5" />
-                  Telepon
+                  <Phone className="w-3.5 h-3.5 shrink-0" />
+                  <span>Telepon</span>
                 </a>
                 {c.whatsapp && (
                   <a
                     href={buildWhatsAppLink(c.whatsapp, `Halo ${c.name}, saya warga RT 32 ingin berkoordinasi.`)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] transition-colors"
+                    className="flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 h-8 px-2.5 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] transition-colors whitespace-nowrap leading-none"
                   >
-                    <MessageCircle className="w-3.5 h-3.5" />
-                    WhatsApp
+                    <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>WhatsApp</span>
                   </a>
                 )}
               </div>
@@ -802,8 +802,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
       {/* Ringkasan Aktivitas Terintegrasi Terbaru */}
       {recentLogs.length > 0 && (
         <section className="bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6 space-y-4">
-          <div className="flex items-center justify-between gap-4">
-            <div>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="min-w-0">
               <h2 className="font-editorial text-xl font-semibold text-slate-900 dark:text-slate-50">
                 Jejak Aktivitas Lingkungan Terbaru
               </h2>
@@ -822,7 +822,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
             {recentLogs.slice(0, 4).map((log) => (
               <div key={log.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                <div>
+                <div className="min-w-0 truncate">
                   <span className="font-semibold text-emerald-700 dark:text-emerald-400 uppercase">
                     {log.module.replace('_', ' ')}
                   </span>
@@ -831,7 +831,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <span aria-hidden="true"> · </span>
                   <span className="text-slate-500 dark:text-slate-400">{log.actorName}</span>
                 </div>
-                <span className="font-mono-num text-slate-400 shrink-0">
+                <span className="font-mono-num text-slate-400 shrink-0 whitespace-nowrap">
                   {formatDateTimeID(log.createdAt)}
                 </span>
               </div>

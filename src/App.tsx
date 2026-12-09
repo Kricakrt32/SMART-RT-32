@@ -1366,14 +1366,14 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#F6F7F9] dark:bg-[#070B12] text-slate-900 dark:text-slate-100 flex flex-col">
       {/* Top Bar (Strict 3-Zone Contract) */}
-      <header className="sticky top-0 z-30 h-16 bg-white/95 dark:bg-[#0D131F]/95 backdrop-blur-sm border-b border-slate-200/90 dark:border-slate-800/80 px-4 sm:px-6 flex items-center justify-between gap-8">
+      <header className="sticky top-0 z-30 h-16 bg-white/95 dark:bg-[#0D131F]/95 backdrop-blur-sm border-b border-slate-200/90 dark:border-slate-800/80 px-4 sm:px-6 flex items-center justify-between gap-3 sm:gap-6 lg:gap-8">
         {/* Zone 1: Brand Title */}
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0 shrink-0">
           <button
             type="button"
             onClick={() => setMobileMenuOpen((v) => !v)}
             aria-label="Buka menu navigasi"
-            className="lg:hidden p-2 -ml-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="lg:hidden p-2 -ml-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
@@ -1383,7 +1383,7 @@ export default function App() {
               e.preventDefault();
               setActiveTab('beranda');
             }}
-            className="font-editorial text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-50 whitespace-nowrap shrink-0"
+            className="font-editorial text-base sm:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-50 whitespace-nowrap shrink-0 leading-none"
           >
             WEB SMART RT 32
           </a>
@@ -1404,7 +1404,7 @@ export default function App() {
               key={id}
               type="button"
               onClick={() => setActiveTab(id)}
-              className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+              className={`py-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 leading-none ${
                 activeTab === id
                   ? 'border-[#064E3B] text-[#064E3B] dark:border-emerald-400 dark:text-emerald-400 font-semibold'
                   : 'border-transparent hover:text-slate-900 dark:hover:text-slate-100'
@@ -1420,19 +1420,25 @@ export default function App() {
           <button
             type="button"
             onClick={() => setPanicOpen(true)}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg bg-red-600 text-white hover:bg-red-700 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 sm:px-4 text-xs font-bold rounded-lg bg-red-600 text-white hover:bg-red-700 transition-colors whitespace-nowrap shrink-0 leading-none"
           >
-            <ShieldAlert className="w-4 h-4" />
-            Darurat SOS
+            <ShieldAlert className="w-4 h-4 shrink-0" />
+            <span>Darurat SOS</span>
           </button>
         </div>
       </header>
 
       {/* Workspace Body */}
-      <div className="flex-1 max-w-[1440px] w-full mx-auto flex">
+      <div className="flex-1 max-w-[1440px] w-full mx-auto flex relative">
+        {mobileMenuOpen && (
+          <div
+            className="fixed inset-0 top-16 z-30 bg-slate-950/50 lg:hidden"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+        )}
         <aside
           className={`${
-            mobileMenuOpen ? 'fixed inset-y-16 left-0 z-40 block' : 'hidden'
+            mobileMenuOpen ? 'fixed top-16 bottom-0 left-0 z-40 block shadow-2xl' : 'hidden'
           } lg:block w-64 shrink-0 bg-white dark:bg-[#0D131F] border-r border-slate-200/90 dark:border-slate-800/80 p-4 space-y-6 overflow-y-auto`}
         >
           <button
@@ -1443,9 +1449,9 @@ export default function App() {
             }}
             className="w-full flex items-center justify-between gap-2 px-3 py-2.5 text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg hover:border-emerald-700/60 transition-colors"
           >
-            <span className="inline-flex items-center gap-2 truncate">
+            <span className="inline-flex items-center gap-2 min-w-0 truncate">
               <Search className="w-3.5 h-3.5 shrink-0" />
-              Cari info &amp; pengumuman...
+              <span className="truncate">Cari info &amp; pengumuman...</span>
             </span>
             <span className="font-mono-num text-[10px] text-slate-400 shrink-0">⌘K</span>
           </button>
@@ -1482,13 +1488,13 @@ export default function App() {
             <button
               type="button"
               onClick={handleRequestPush}
-              className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+              className="w-full flex items-center justify-between gap-2 h-9 px-3 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors leading-none"
             >
-              <span className="inline-flex items-center gap-2">
-                <Bell className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
-                Notifikasi Push
+              <span className="inline-flex items-center gap-2 min-w-0 truncate">
+                <Bell className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                <span className="truncate">Notifikasi Push</span>
               </span>
-              <span className="text-[11px] text-slate-500">
+              <span className="text-[11px] text-slate-500 whitespace-nowrap shrink-0">
                 {pushPermission === 'granted' ? 'Aktif' : 'Aktifkan'}
               </span>
             </button>
@@ -1629,9 +1635,11 @@ export default function App() {
         </main>
       </div>
 
-      <footer className="border-t border-slate-200/90 dark:border-slate-800/80 bg-white dark:bg-[#0D131F] px-6 py-4 text-xs text-slate-500 dark:text-slate-400">
-        <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
-          <span>WEB SMART RT 32 · Portal Terpadu Layanan Warga &amp; Keuangan Transparan</span>
+      <footer className="border-t border-slate-200/90 dark:border-slate-800/80 bg-white dark:bg-[#0D131F] px-4 sm:px-6 py-4 text-xs text-slate-500 dark:text-slate-400">
+        <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left leading-relaxed">
+          <span>
+            <strong className="font-semibold text-slate-700 dark:text-slate-200">WEB SMART RT 32</strong> · Portal Terpadu Layanan Warga &amp; Keuangan Transparan
+          </span>
           <span>Laporan PDF &amp; Excel · Pencadangan Cloud Otomatis</span>
         </div>
       </footer>
@@ -1640,16 +1648,16 @@ export default function App() {
       <button
         type="button"
         onClick={() => setAuthModalOpen(true)}
-        className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 h-11 px-4 rounded-full bg-slate-900 dark:bg-[#064E3B] text-white border border-amber-500/40 shadow-lg hover:bg-slate-800 dark:hover:bg-[#065F46] transition-all text-xs font-semibold whitespace-nowrap"
+        className="fixed bottom-5 right-5 z-40 inline-flex items-center justify-center gap-2 h-11 px-4 rounded-full bg-slate-900 dark:bg-[#064E3B] text-white border border-amber-500/40 shadow-lg hover:bg-slate-800 dark:hover:bg-[#065F46] transition-all text-xs font-semibold whitespace-nowrap leading-none"
       >
         {user ? (
           <>
-            <UserCheck className="w-4 h-4 text-amber-300" />
+            <UserCheck className="w-4 h-4 text-amber-300 shrink-0" />
             <span className="max-w-[150px] truncate">{residentName}</span>
           </>
         ) : (
           <>
-            <LogIn className="w-4 h-4 text-amber-300" />
+            <LogIn className="w-4 h-4 text-amber-300 shrink-0" />
             <span>Log In Warga</span>
           </>
         )}

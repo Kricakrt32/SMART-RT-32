@@ -105,8 +105,8 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
     <div className="space-y-8">
       {/* Header */}
       <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6">
-        <div>
-          <h1 className="font-editorial text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-50">
+        <div className="min-w-0">
+          <h1 className="font-editorial text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-50 leading-tight">
             Pengaduan Cepat &amp; Layanan Darurat
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
@@ -116,10 +116,10 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
         <button
           type="button"
           onClick={onOpenPanic}
-          className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-bold rounded-lg bg-red-600 text-white hover:bg-red-700 transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center justify-center gap-2 h-10 px-4 text-sm font-bold rounded-lg bg-red-600 text-white hover:bg-red-700 transition-colors whitespace-nowrap shrink-0 leading-none"
         >
-          <ShieldAlert className="w-4 h-4" />
-          Tombol Panik SOS
+          <ShieldAlert className="w-4 h-4 shrink-0" />
+          <span>Tombol Panik SOS</span>
         </button>
       </section>
 
@@ -148,14 +148,14 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   Kategori
                 </label>
                 <select
                   value={category}
                   onChange={(e) => setCategory(e.target.value as ComplaintCategory)}
-                  className="w-full px-3 py-2 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100"
+                  className="w-full h-9 px-3 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100"
                 >
                   {Object.entries(CAT_LABELS).map(([k, lbl]) => (
                     <option key={k} value={k}>
@@ -164,7 +164,7 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
                   ))}
                 </select>
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   Lokasi Spesifik
                 </label>
@@ -176,7 +176,7 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
                   value={location}
                   onChange={(e) => setLocation(e.target.value)}
                   placeholder="Blok / Gang..."
-                  className="w-full px-3 py-2 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100"
+                  className="w-full h-9 px-3 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100"
                 />
               </div>
             </div>
@@ -253,10 +253,10 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
         {/* Daftar Pengaduan */}
         <div className="lg:col-span-7 bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="font-editorial text-xl font-semibold text-slate-900 dark:text-slate-50">
+            <h2 className="font-editorial text-xl font-semibold text-slate-900 dark:text-slate-50 min-w-0">
               Daftar Pengaduan Lingkungan
             </h2>
-            <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800">
+            <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 overflow-x-auto max-w-full">
               {(
                 [
                   ['all', 'Semua'],
@@ -269,7 +269,7 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
                   key={k}
                   type="button"
                   onClick={() => setStatusFilter(k)}
-                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
+                  className={`h-7 px-2.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 leading-none ${
                     statusFilter === k
                       ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                       : 'text-slate-600 dark:text-slate-400'
@@ -302,16 +302,16 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
             <div className="divide-y divide-slate-200 dark:divide-slate-800">
               {filtered.map((item) => (
                 <article key={item.id} className="py-4 first:pt-0 last:pb-0 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-xs text-slate-500 dark:text-slate-400">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
                       <span>{CAT_LABELS[item.category]}</span>
-                      <span aria-hidden="true"> · </span>
+                      <span aria-hidden="true">·</span>
                       <span>{item.location}</span>
-                      <span aria-hidden="true"> · </span>
-                      <span className="font-mono-num">{formatDateTimeID(item.createdAt)}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono-num whitespace-nowrap">{formatDateTimeID(item.createdAt)}</span>
                     </div>
                     <span
-                      className={`text-xs font-semibold ${
+                      className={`text-xs font-semibold whitespace-nowrap shrink-0 ${
                         item.status === 'selesai'
                           ? 'text-emerald-700 dark:text-emerald-400'
                           : item.status === 'diproses'
@@ -329,7 +329,7 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
                   <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                     {item.description}
                   </p>
-                  <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 dark:text-slate-400">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-500 dark:text-slate-400">
                     <span>
                       Pelapor: {item.reporterName} ({item.houseBlock})
                     </span>
@@ -341,10 +341,10 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
                         )}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 hover:underline font-medium"
+                        className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 hover:underline font-medium whitespace-nowrap"
                       >
-                        <MessageCircle className="w-3.5 h-3.5" />
-                        Follow-up WhatsApp
+                        <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>Follow-up WhatsApp</span>
                       </a>
                     )}
                   </div>
@@ -372,7 +372,7 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
                             }))
                           }
                           placeholder="Tulis tanggapan resmi pengurus..."
-                          className="flex-1 px-3 py-1.5 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                          className="flex-1 min-w-0 h-9 px-3 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
                         />
                         <div className="flex flex-wrap gap-1.5 shrink-0">
                           <button
@@ -384,7 +384,7 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
                                 responseDrafts[item.id] ?? item.adminResponse ?? '',
                               )
                             }
-                            className="px-3 py-1.5 text-xs font-medium rounded-lg border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40"
+                            className="inline-flex items-center justify-center h-9 px-3 text-xs font-medium rounded-lg border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 whitespace-nowrap leading-none"
                           >
                             Proses
                           </button>
@@ -397,7 +397,7 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
                                 responseDrafts[item.id] ?? item.adminResponse ?? '',
                               )
                             }
-                            className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46]"
+                            className="inline-flex items-center justify-center h-9 px-3 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] whitespace-nowrap leading-none"
                           >
                             Selesai
                           </button>
@@ -405,29 +405,29 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
                       </div>
 
                       {/* Cross-Module Admin Escalations */}
-                      <div className="flex flex-wrap items-center gap-3 text-xs pt-1">
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs pt-1">
                         <button
                           type="button"
                           onClick={() => onEscalateToPoll(item)}
-                          className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400 hover:underline font-medium"
+                          className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400 hover:underline font-medium whitespace-nowrap"
                         >
-                          <Vote className="w-3.5 h-3.5" />
-                          Ajukan ke Voting Warga
+                          <Vote className="w-3.5 h-3.5 shrink-0" />
+                          <span>Ajukan ke Voting Warga</span>
                         </button>
                         <button
                           type="button"
                           onClick={() =>
                             setActiveRepairId((prev) => (prev === item.id ? null : item.id))
                           }
-                          className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 hover:underline font-medium"
+                          className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 hover:underline font-medium whitespace-nowrap"
                         >
-                          <Wallet className="w-3.5 h-3.5" />
-                          Catat Biaya Penanganan ke Kas RT
+                          <Wallet className="w-3.5 h-3.5 shrink-0" />
+                          <span>Catat Biaya Penanganan ke Kas RT</span>
                         </button>
                       </div>
 
                       {activeRepairId === item.id && (
-                        <div className="flex items-center gap-2 pt-1">
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
                           <input
                             type="number"
                             min={1000}
@@ -436,7 +436,7 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
                               setRepairAmounts((prev) => ({ ...prev, [item.id]: e.target.value }))
                             }
                             placeholder="Nominal biaya perbaikan (Rp)"
-                            className="flex-1 px-3 py-1.5 text-xs font-mono-num rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                            className="flex-1 min-w-0 h-9 px-3 text-xs font-mono-num rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
                           />
                           <button
                             type="button"
@@ -447,7 +447,7 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
                                 setActiveRepairId(null);
                               }
                             }}
-                            className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46]"
+                            className="inline-flex items-center justify-center h-9 px-3 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] whitespace-nowrap shrink-0 leading-none"
                           >
                             Catat Pengeluaran
                           </button>

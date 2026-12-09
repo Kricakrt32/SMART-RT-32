@@ -83,23 +83,23 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
   return (
     <div className="space-y-8">
       <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6">
-        <div>
-          <h1 className="font-editorial text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-50">
+        <div className="min-w-0">
+          <h1 className="font-editorial text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-50 leading-tight">
             Buku Tamu Digital RT 32
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
             Pencatatan tamu, kurir, dan kerabat dengan notifikasi konfirmasi ke tuan rumah via WhatsApp.
           </p>
         </div>
-        <div className="flex items-center gap-6 shrink-0 text-right">
+        <div className="flex items-center gap-6 shrink-0 text-left sm:text-right">
           <div>
-            <div className="text-xs text-slate-500 dark:text-slate-400">Sedang Berkunjung</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">Sedang Berkunjung</div>
             <div className="text-2xl font-bold font-mono-num text-emerald-700 dark:text-emerald-400">
               {activeCount}
             </div>
           </div>
           <div>
-            <div className="text-xs text-slate-500 dark:text-slate-400">Total Catatan</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">Total Catatan</div>
             <div className="text-2xl font-bold font-mono-num text-slate-900 dark:text-slate-50">
               {entries.length}
             </div>
@@ -147,8 +147,8 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="min-w-0">
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   Nama Tuan Rumah
                 </label>
@@ -160,10 +160,10 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
                   value={hostName}
                   onChange={(e) => setHostName(e.target.value)}
                   placeholder="Pak Budi"
-                  className="w-full px-3 py-2 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                  className="w-full h-9 px-3 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   Blok Rumah Tujuan
                 </label>
@@ -175,13 +175,13 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
                   value={hostBlock}
                   onChange={(e) => setHostBlock(e.target.value)}
                   placeholder="Blok C-08"
-                  className="w-full px-3 py-2 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                  className="w-full h-9 px-3 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   Keperluan Kunjungan
                 </label>
@@ -193,10 +193,10 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
                   value={purpose}
                   onChange={(e) => setPurpose(e.target.value)}
                   placeholder="Silaturahmi / Paket / Teknisi"
-                  className="w-full px-3 py-2 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                  className="w-full h-9 px-3 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   No. Polisi Kendaraan (Opsional)
                 </label>
@@ -206,7 +206,7 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
                   value={vehiclePlate}
                   onChange={(e) => setVehiclePlate(e.target.value)}
                   placeholder="B 1234 XYZ"
-                  className="w-full px-3 py-2 text-xs font-mono-num rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                  className="w-full h-9 px-3 text-xs font-mono-num rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
                 />
               </div>
             </div>
@@ -229,18 +229,18 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
         {/* Daftar Buku Tamu */}
         <div className="lg:col-span-7 bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <h2 className="font-editorial text-xl font-semibold text-slate-900 dark:text-slate-50">
+            <h2 className="font-editorial text-xl font-semibold text-slate-900 dark:text-slate-50 min-w-0">
               Catatan Kunjungan Tamu
             </h2>
             {isSignedIn && entries.length > 0 && (
-              <div className="relative">
+              <div className="relative w-full sm:w-56 shrink-0">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={filterText}
                   onChange={(e) => setFilterText(e.target.value)}
                   placeholder="Cari nama, blok, plat..."
-                  className="pl-8 pr-3 py-1.5 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                  className="w-full h-9 pl-8 pr-3 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
                 />
               </div>
             )}
@@ -254,7 +254,7 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
               <button
                 type="button"
                 onClick={onRequireLogin}
-                className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46]"
+                className="inline-flex items-center justify-center h-9 px-4 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] leading-none"
               >
                 Masuk Sekarang
               </button>
@@ -267,7 +267,7 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
             <div className="divide-y divide-slate-200 dark:divide-slate-800">
               {filteredEntries.map((entry) => (
                 <div key={entry.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="space-y-0.5">
+                  <div className="space-y-0.5 min-w-0 flex-1">
                     <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                       {entry.visitorName}{' '}
                       <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
@@ -292,7 +292,7 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
                       target="_blank"
                       rel="noopener noreferrer"
                       title="Kabari via WhatsApp"
-                      className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                      className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 shrink-0"
                     >
                       <MessageCircle className="w-3.5 h-3.5" />
                     </a>
@@ -300,13 +300,13 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onCheckOut(entry.id)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 leading-none"
                       >
-                        <LogOut className="w-3.5 h-3.5" />
-                        Catat Keluar
+                        <LogOut className="w-3.5 h-3.5 shrink-0" />
+                        <span>Catat Keluar</span>
                       </button>
                     ) : (
-                      <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                      <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
                         Selesai
                       </span>
                     )}
