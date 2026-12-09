@@ -1,0 +1,358 @@
+{
+  "entities": {
+    "UserPublic": {
+      "title": "UserPublic",
+      "description": "Public non-PII resident directory profile for RT 32.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "houseBlock": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "role": { "type": "string", "enum": ["warga", "pengurus"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "houseBlock", "role", "createdAt", "updatedAt"]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Isolated private PII profile for an RT 32 resident.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "whatsappNumber": { "type": "string", "maxLength": 24 },
+        "fullAddress": { "type": "string", "maxLength": 200 },
+        "familyCount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "whatsappNumber", "fullAddress", "familyCount", "updatedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Trusted pengurus RT admin marker document.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roleLabel": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "assignedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "roleLabel", "assignedAt"]
+    },
+    "DuesPayment": {
+      "title": "DuesPayment",
+      "description": "Digital citizen dues payment transaction.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "residentName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "houseBlock": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "month": { "type": "string", "pattern": "^\\d{4}-\\d{2}$", "maxLength": 7 },
+        "category": { "type": "string", "enum": ["keamanan", "kebersihan", "kas_sosial", "paket_lengkap"] },
+        "amount": { "type": "number" },
+        "method": { "type": "string", "enum": ["QRIS", "VA BRI", "VA BCA", "GoPay", "OVO", "Transfer Bank"] },
+        "status": { "type": "string", "enum": ["pending", "verified", "rejected"] },
+        "referenceCode": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "note": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "residentName", "houseBlock", "month", "category", "amount", "method", "status", "referenceCode", "createdAt", "updatedAt"]
+    },
+    "CashTransaction": {
+      "title": "CashTransaction",
+      "description": "Transparent real-time RT 32 cash ledger entry.",
+      "type": "object",
+      "properties": {
+        "visibility": { "type": "string", "enum": ["rt32_public"] },
+        "type": { "type": "string", "enum": ["income", "expense"] },
+        "category": { "type": "string", "enum": ["iuran_warga", "sumbangan", "keamanan", "kebersihan", "sosial", "fasilitas", "kegiatan"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 400 },
+        "amount": { "type": "number" },
+        "month": { "type": "string", "pattern": "^\\d{4}-\\d{2}$", "maxLength": 7 },
+        "recordedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recordedByName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["visibility", "type", "category", "title", "amount", "month", "recordedByUid", "recordedByName", "createdAt", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Important announcement from RT 32 administrators with WhatsApp and push notification status.",
+      "type": "object",
+      "properties": {
+        "visibility": { "type": "string", "enum": ["rt32_public"] },
+        "title": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "content": { "type": "string", "minLength": 5, "maxLength": 2000 },
+        "priority": { "type": "string", "enum": ["penting", "umum", "kegiatan"] },
+        "whatsappDispatched": { "type": "boolean" },
+        "pushDispatched": { "type": "boolean" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["visibility", "title", "content", "priority", "whatsappDispatched", "pushDispatched", "authorUid", "authorName", "createdAt", "updatedAt"]
+    },
+    "ActivityEvent": {
+      "title": "ActivityEvent",
+      "description": "Upcoming and ongoing community activity or event in RT 32.",
+      "type": "object",
+      "properties": {
+        "visibility": { "type": "string", "enum": ["rt32_public"] },
+        "title": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "location": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "eventDate": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "eventTime": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "category": { "type": "string", "enum": ["kerja_bakti", "rapat_warga", "sosial", "keamanan", "olahraga"] },
+        "organizerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["visibility", "title", "description", "location", "eventDate", "eventTime", "category", "organizerUid", "organizerName", "createdAt", "updatedAt"]
+    },
+    "EmergencyContact": {
+      "title": "EmergencyContact",
+      "description": "Emergency and key RT 32 administrator contact directory entry.",
+      "type": "object",
+      "properties": {
+        "visibility": { "type": "string", "enum": ["rt32_public"] },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "role": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "category": { "type": "string", "enum": ["pengurus_rt", "keamanan", "medis", "darurat_kota"] },
+        "phone": { "type": "string", "minLength": 3, "maxLength": 24 },
+        "whatsapp": { "type": "string", "maxLength": 24 },
+        "availableHours": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["visibility", "name", "role", "category", "phone", "createdAt"]
+    },
+    "Complaint": {
+      "title": "Complaint",
+      "description": "Citizen complaint or neighborhood issue report.",
+      "type": "object",
+      "properties": {
+        "reporterUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "houseBlock": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 1500 },
+        "category": { "type": "string", "enum": ["infrastruktur", "kebersihan", "keamanan", "sosial", "lainnya"] },
+        "location": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["baru", "diproses", "selesai"] },
+        "isPublic": { "type": "boolean" },
+        "whatsappSent": { "type": "boolean" },
+        "adminResponse": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterUid", "reporterName", "houseBlock", "title", "description", "category", "location", "status", "isPublic", "whatsappSent", "createdAt", "updatedAt"]
+    },
+    "PanicAlert": {
+      "title": "PanicAlert",
+      "description": "Urgent panic button emergency alert directly routed to RT 32 administrators.",
+      "type": "object",
+      "properties": {
+        "reporterUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "houseBlock": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "emergencyType": { "type": "string", "enum": ["kebakaran", "medis", "keamanan", "bencana", "darurat_umum"] },
+        "message": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["aktif", "ditangani", "selesai"] },
+        "whatsappDispatched": { "type": "boolean" },
+        "handledByName": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterUid", "reporterName", "houseBlock", "emergencyType", "status", "whatsappDispatched", "createdAt", "updatedAt"]
+    },
+    "ForumPost": {
+      "title": "ForumPost",
+      "description": "Community discussion thread or Q&A with RT 32 administrators.",
+      "type": "object",
+      "properties": {
+        "visibility": { "type": "string", "enum": ["rt32_public"] },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorRole": { "type": "string", "enum": ["warga", "pengurus"] },
+        "category": { "type": "string", "enum": ["tanya_pengurus", "usulan", "diskusi_umum", "keamanan"] },
+        "title": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "content": { "type": "string", "minLength": 5, "maxLength": 2000 },
+        "replyCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["terbuka", "terjawab", "ditutup"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["visibility", "authorUid", "authorName", "authorRole", "category", "title", "content", "replyCount", "status", "createdAt", "updatedAt"]
+    },
+    "ForumReply": {
+      "title": "ForumReply",
+      "description": "Reply to a community forum discussion thread.",
+      "type": "object",
+      "properties": {
+        "visibility": { "type": "string", "enum": ["rt32_public"] },
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorRole": { "type": "string", "enum": ["warga", "pengurus"] },
+        "content": { "type": "string", "minLength": 2, "maxLength": 1200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["visibility", "postId", "authorUid", "authorName", "authorRole", "content", "createdAt"]
+    },
+    "Poll": {
+      "title": "Poll",
+      "description": "Online voting / poll for shared RT 32 decisions.",
+      "type": "object",
+      "properties": {
+        "visibility": { "type": "string", "enum": ["rt32_public"] },
+        "question": { "type": "string", "minLength": 5, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 600 },
+        "options": { "type": "array" },
+        "optionCounts": { "type": "object" },
+        "totalVotes": { "type": "number" },
+        "status": { "type": "string", "enum": ["aktif", "ditutup"] },
+        "deadline": { "type": "string", "maxLength": 40 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["visibility", "question", "options", "optionCounts", "totalVotes", "status", "createdByUid", "createdByName", "createdAt", "updatedAt"]
+    },
+    "PollVote": {
+      "title": "PollVote",
+      "description": "Individual citizen vote record ensuring one-vote-per-citizen.",
+      "type": "object",
+      "properties": {
+        "voterUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "optionId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["voterUid", "optionId", "createdAt"]
+    },
+    "GuestbookEntry": {
+      "title": "GuestbookEntry",
+      "description": "Digital guestbook entry recording visitors to RT 32.",
+      "type": "object",
+      "properties": {
+        "recordedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "visitorName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "originOrIdentity": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "hostName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "hostBlock": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "purpose": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "vehiclePlate": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["berkunjung", "selesai"] },
+        "checkInAt": { "type": "string", "format": "date-time" },
+        "checkOutAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recordedByUid", "visitorName", "originOrIdentity", "hostName", "hostBlock", "purpose", "status", "checkInAt", "updatedAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Exportable community activity history log.",
+      "type": "object",
+      "properties": {
+        "visibility": { "type": "string", "enum": ["rt32_public", "admin_only"] },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "module": { "type": "string", "enum": ["iuran", "kas", "pengumuman", "pengaduan", "panik", "forum", "voting", "buku_tamu", "backup"] },
+        "action": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "detail": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["visibility", "actorUid", "actorName", "module", "action", "createdAt"]
+    },
+    "CloudBackup": {
+      "title": "CloudBackup",
+      "description": "Automated periodic cloud backup snapshot metadata and summary.",
+      "type": "object",
+      "properties": {
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "triggerMode": { "type": "string", "enum": ["otomatis", "manual"] },
+        "recordCounts": { "type": "object" },
+        "checksum": { "type": "string", "minLength": 6, "maxLength": 64 },
+        "status": { "type": "string", "enum": ["tersimpan", "terverifikasi"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["createdByUid", "createdByName", "triggerMode", "recordCounts", "checksum", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublic" },
+      "description": "Public resident directory entries without PII."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "Isolated PII subcollection accessible only by owner or pengurus RT."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Trusted pengurus RT admin markers."
+    },
+    "/dues_payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/DuesPayment" },
+      "description": "Online dues payment submissions."
+    },
+    "/cash_transactions/{txId}": {
+      "schema": { "$ref": "#/entities/CashTransaction" },
+      "description": "Real-time transparent RT 32 cash ledger."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Official RT 32 announcements."
+    },
+    "/activities/{activityId}": {
+      "schema": { "$ref": "#/entities/ActivityEvent" },
+      "description": "Community events and schedules."
+    },
+    "/emergency_contacts/{contactId}": {
+      "schema": { "$ref": "#/entities/EmergencyContact" },
+      "description": "Emergency and RT administrator contact directory."
+    },
+    "/complaints/{complaintId}": {
+      "schema": { "$ref": "#/entities/Complaint" },
+      "description": "Citizen complaint reports."
+    },
+    "/panic_alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/PanicAlert" },
+      "description": "Emergency panic alerts routed to RT administrators."
+    },
+    "/forum_posts/{postId}": {
+      "schema": { "$ref": "#/entities/ForumPost" },
+      "description": "Discussion forum threads."
+    },
+    "/forum_posts/{postId}/replies/{replyId}": {
+      "schema": { "$ref": "#/entities/ForumReply" },
+      "description": "Replies under a forum discussion thread."
+    },
+    "/polls/{pollId}": {
+      "schema": { "$ref": "#/entities/Poll" },
+      "description": "Online voting polls."
+    },
+    "/polls/{pollId}/votes/{voterUid}": {
+      "schema": { "$ref": "#/entities/PollVote" },
+      "description": "Citizen vote records enforcing 1-vote-per-user."
+    },
+    "/guestbook_entries/{entryId}": {
+      "schema": { "$ref": "#/entities/GuestbookEntry" },
+      "description": "Digital guestbook entries."
+    },
+    "/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Exportable community activity history logs."
+    },
+    "/cloud_backups/{backupId}": {
+      "schema": { "$ref": "#/entities/CloudBackup" },
+      "description": "Automated and manual cloud backup snapshots."
+    }
+  }
+}

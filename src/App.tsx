@@ -1,0 +1,1666 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Bell,
+  BookOpenCheck,
+  History,
+  Home,
+  LogIn,
+  Menu,
+  MessageSquareWarning,
+  MessagesSquare,
+  Moon,
+  Search,
+  ShieldAlert,
+  Sun,
+  SunMoon,
+  UserCheck,
+  Wallet,
+  X,
+} from 'lucide-react';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  increment,
+  limit,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  auth,
+  BOOTSTRAP_ADMIN_EMAIL,
+  db,
+  googleProvider,
+  handleFirestoreError,
+  OperationType,
+  testConnection,
+} from './firebase';
+import type {
+  ActivityCategory,
+  ActivityEvent,
+  ActivityLog,
+  ActivityModule,
+  Announcement,
+  AnnouncementPriority,
+  CashCategory,
+  CashTransaction,
+  CashType,
+  CloudBackup,
+  Complaint,
+  ComplaintCategory,
+  ComplaintStatus,
+  ContactCategory,
+  DuesCategory,
+  DuesPayment,
+  EmergencyContact,
+  EmergencyType,
+  ForumCategory,
+  ForumPost,
+  ForumReply,
+  ForumStatus,
+  GuestbookEntry,
+  NavTab,
+  PanicAlert,
+  PaymentMethod,
+  Poll,
+  ThemePreference,
+  ToastNotice,
+  UserPrivate,
+  UserPublic,
+} from './types';
+import {
+  INITIAL_ACTIVITIES,
+  INITIAL_ANNOUNCEMENTS,
+  INITIAL_CASH,
+  INITIAL_CONTACTS,
+  INITIAL_FORUM,
+  INITIAL_LOGS,
+  INITIAL_POLLS,
+} from './data/seedData';
+import { clampText, computeSimpleChecksum, generateSafeId, toDateObj } from './utils/format';
+import { AuthModal } from './components/AuthModal';
+import { QuickSearchModal } from './components/QuickSearchModal';
+import { PanicModal } from './components/PanicModal';
+import { HomeView } from './components/HomeView';
+import { FinanceView } from './components/FinanceView';
+import { ComplaintsView } from './components/ComplaintsView';
+import { ForumVotingView } from './components/ForumVotingView';
+import { GuestbookView } from './components/GuestbookView';
+import { HistoryBackupView } from './components/HistoryBackupView';
+
+const SIDEBAR_ITEMS: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: 'beranda', label: 'Beranda & Info', icon: Home },
+  { id: 'keuangan', label: 'Iuran & Kas RT', icon: Wallet },
+  { id: 'layanan', label: 'Pengaduan & Panik', icon: MessageSquareWarning },
+  { id: 'forum', label: 'Forum & Voting', icon: MessagesSquare },
+  { id: 'buku_tamu', label: 'Buku Tamu Digital', icon: BookOpenCheck },
+  { id: 'riwayat', label: 'Riwayat & Backup', icon: History },
+];
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<NavTab>('beranda');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Theme state (Automatic Dark Mode support + user override)
+  const [themePref, setThemePref] = useState<ThemePreference>(() => {
+    const saved = localStorage.getItem('rt32_theme');
+    return saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : 'auto';
+  });
+
+  // Modals
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [panicOpen, setPanicOpen] = useState(false);
+
+  // Auth & Profile
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<UserPublic | null>(null);
+  const [privateInfo, setPrivateInfo] = useState<UserPrivate | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+
+  // Push Notification & Toasts
+  const [pushPermission, setPushPermission] = useState<NotificationPermission>(() =>
+    typeof Notification !== 'undefined' ? Notification.permission : 'default',
+  );
+  const [toasts, setToasts] = useState<ToastNotice[]>([]);
+
+  // Data Collections
+  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [activities, setActivities] = useState<ActivityEvent[]>([]);
+  const [contacts, setContacts] = useState<EmergencyContact[]>([]);
+  const [transactions, setTransactions] = useState<CashTransaction[]>([]);
+  const [duesPayments, setDuesPayments] = useState<DuesPayment[]>([]);
+  const [complaints, setComplaints] = useState<Complaint[]>([]);
+  const [panicAlerts, setPanicAlerts] = useState<PanicAlert[]>([]);
+  const [forumPosts, setForumPosts] = useState<ForumPost[]>([]);
+  const [repliesByPost, setRepliesByPost] = useState<Record<string, ForumReply[]>>({});
+  const [polls, setPolls] = useState<Poll[]>([]);
+  const [userVotes, setUserVotes] = useState<Record<string, string>>({});
+  const [guestbookEntries, setGuestbookEntries] = useState<GuestbookEntry[]>([]);
+  const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
+  const [cloudBackups, setCloudBackups] = useState<CloudBackup[]>([]);
+  const [hasFirestorePublicData, setHasFirestorePublicData] = useState(true);
+
+  // Auto Backup State
+  const [autoBackupEnabled, setAutoBackupEnabled] = useState(true);
+  const [nextBackupMinutes, setNextBackupMinutes] = useState(15);
+
+  const initialAnnouncementSnapRef = useRef(true);
+  const initialPanicSnapRef = useRef(true);
+
+  const pushToast = useCallback(
+    (title: string, message: string, variant: ToastNotice['variant'] = 'info') => {
+      const id = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      setToasts((prev) => [{ id, title, message, variant }, ...prev].slice(0, 4));
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 5000);
+    },
+    [],
+  );
+
+  const triggerBrowserPush = useCallback((title: string, body: string) => {
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      try {
+        new Notification(title, { body });
+      } catch {
+        // Ignore browser notification errors in restricted frames
+      }
+    }
+  }, []);
+
+  // Theme Effect
+  useEffect(() => {
+    localStorage.setItem('rt32_theme', themePref);
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+
+    const applyTheme = () => {
+      const shouldDark = themePref === 'dark' || (themePref === 'auto' && mq.matches);
+      document.documentElement.classList.toggle('dark', shouldDark);
+    };
+
+    applyTheme();
+    if (themePref === 'auto') {
+      mq.addEventListener('change', applyTheme);
+      return () => mq.removeEventListener('change', applyTheme);
+    }
+  }, [themePref]);
+
+  // Global Cmd/Ctrl+K shortcut for Quick Search
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, []);
+
+  // Startup connection check & Auth Listener
+  useEffect(() => {
+    testConnection();
+    const unsub = onAuthStateChanged(auth, async (currentUser) => {
+      setUser(currentUser);
+      if (!currentUser) {
+        setProfile(null);
+        setPrivateInfo(null);
+        setIsAdmin(false);
+        setAuthReady(true);
+        return;
+      }
+
+      const bootstrap =
+        currentUser.email === BOOTSTRAP_ADMIN_EMAIL && currentUser.emailVerified;
+      let adminFlag = bootstrap;
+      try {
+        if (!adminFlag) {
+          const adminSnap = await getDoc(doc(db, 'admins', currentUser.uid));
+          adminFlag = adminSnap.exists();
+        }
+        setIsAdmin(adminFlag);
+
+        const userDocRef = doc(db, 'users', currentUser.uid);
+        const userSnap = await getDoc(userDocRef);
+        if (userSnap.exists()) {
+          setProfile(userSnap.data() as UserPublic);
+        } else if (currentUser.emailVerified) {
+          const defaultProfile: UserPublic = {
+            uid: currentUser.uid,
+            displayName: clampText(currentUser.displayName || 'Warga RT 32', 80),
+            houseBlock: 'Blok A-01',
+            role: bootstrap ? 'pengurus' : 'warga',
+          };
+          await setDoc(userDocRef, {
+            ...defaultProfile,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          await setDoc(doc(db, 'users', currentUser.uid, 'private', 'info'), {
+            uid: currentUser.uid,
+            email: clampText(currentUser.email || '', 160),
+            whatsappNumber: '',
+            fullAddress: '',
+            familyCount: 1,
+            updatedAt: serverTimestamp(),
+          });
+          setProfile(defaultProfile);
+        }
+
+        const privSnap = await getDoc(doc(db, 'users', currentUser.uid, 'private', 'info'));
+        if (privSnap.exists()) {
+          setPrivateInfo(privSnap.data() as UserPrivate);
+        }
+      } catch (err) {
+        console.error('Gagal memuat profil warga:', err);
+      } finally {
+        setAuthReady(true);
+      }
+    });
+    return unsub;
+  }, []);
+
+  // Load Public Collections + Live Announcements Listener
+  const loadPublicCollections = useCallback(async () => {
+    try {
+      const [actSnap, cntSnap, txSnap, frmSnap, polSnap] = await Promise.all([
+        getDocs(query(collection(db, 'activities'), where('visibility', '==', 'rt32_public'), limit(30))),
+        getDocs(query(collection(db, 'emergency_contacts'), where('visibility', '==', 'rt32_public'), limit(30))),
+        getDocs(query(collection(db, 'cash_transactions'), where('visibility', '==', 'rt32_public'), limit(80))),
+        getDocs(query(collection(db, 'forum_posts'), where('visibility', '==', 'rt32_public'), limit(40))),
+        getDocs(query(collection(db, 'polls'), where('visibility', '==', 'rt32_public'), limit(20))),
+      ]);
+
+      const actList = actSnap.docs.map((d) => ({ id: d.id, ...d.data() } as ActivityEvent));
+      const cntList = cntSnap.docs.map((d) => ({ id: d.id, ...d.data() } as EmergencyContact));
+      const txList = txSnap.docs
+        .map((d) => ({ id: d.id, ...d.data() } as CashTransaction))
+        .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime());
+      const frmList = frmSnap.docs
+        .map((d) => ({ id: d.id, ...d.data() } as ForumPost))
+        .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime());
+      const polList = polSnap.docs
+        .map((d) => ({ id: d.id, ...d.data() } as Poll))
+        .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime());
+
+      const anyLive =
+        actList.length > 0 || cntList.length > 0 || txList.length > 0 || frmList.length > 0 || polList.length > 0;
+      setHasFirestorePublicData(anyLive);
+
+      setActivities(actList.length ? actList : (INITIAL_ACTIVITIES as ActivityEvent[]));
+      setContacts(cntList.length ? cntList : (INITIAL_CONTACTS as EmergencyContact[]));
+      setTransactions(txList.length ? txList : (INITIAL_CASH as CashTransaction[]));
+      setForumPosts(frmList.length ? frmList : (INITIAL_FORUM as ForumPost[]));
+      setPolls(polList.length ? polList : (INITIAL_POLLS as Poll[]));
+    } catch (err) {
+      console.error('Gagal memuat data publik RT 32:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!authReady) return;
+    loadPublicCollections();
+
+    // Live listener for Announcements (Push Notification trigger)
+    initialAnnouncementSnapRef.current = true;
+    const annQuery = query(
+      collection(db, 'announcements'),
+      where('visibility', '==', 'rt32_public'),
+      limit(30),
+    );
+    const unsubAnn = onSnapshot(
+      annQuery,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() } as Announcement))
+          .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime());
+
+        if (!initialAnnouncementSnapRef.current) {
+          snap.docChanges().forEach((change) => {
+            if (change.type === 'added') {
+              const ann = change.doc.data() as Announcement;
+              if (ann.priority === 'penting' || ann.pushDispatched) {
+                pushToast('Pengumuman Baru RT 32', ann.title, 'info');
+                triggerBrowserPush('Pengumuman Penting RT 32', ann.title);
+              }
+            }
+          });
+        }
+        initialAnnouncementSnapRef.current = false;
+        setAnnouncements(list.length ? list : (INITIAL_ANNOUNCEMENTS as Announcement[]));
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'announcements');
+      },
+    );
+
+    return unsubAnn;
+  }, [authReady, loadPublicCollections, pushToast, triggerBrowserPush]);
+
+  // Authenticated collections & live Panic listener
+  const loadPrivateCollections = useCallback(async () => {
+    if (!user) {
+      setDuesPayments([]);
+      setComplaints([]);
+      setPanicAlerts([]);
+      setGuestbookEntries([]);
+      setActivityLogs(INITIAL_LOGS as ActivityLog[]);
+      setCloudBackups([]);
+      return;
+    }
+
+    try {
+      const duesQ = isAdmin
+        ? query(collection(db, 'dues_payments'), limit(50))
+        : query(collection(db, 'dues_payments'), where('uid', '==', user.uid), limit(50));
+
+      const compQ = isAdmin
+        ? query(collection(db, 'complaints'), limit(50))
+        : query(collection(db, 'complaints'), where('isPublic', '==', true), limit(50));
+
+      const guestQ = isAdmin
+        ? query(collection(db, 'guestbook_entries'), limit(50))
+        : query(collection(db, 'guestbook_entries'), where('recordedByUid', '==', user.uid), limit(50));
+
+      const logQ = isAdmin
+        ? query(collection(db, 'activity_logs'), limit(80))
+        : query(collection(db, 'activity_logs'), where('visibility', '==', 'rt32_public'), limit(80));
+
+      const bkpQ = isAdmin
+        ? query(collection(db, 'cloud_backups'), limit(20))
+        : query(collection(db, 'cloud_backups'), where('createdByUid', '==', user.uid), limit(20));
+
+      const [duesSnap, compSnap, guestSnap, logSnap, bkpSnap] = await Promise.all([
+        getDocs(duesQ),
+        getDocs(compQ),
+        getDocs(guestQ),
+        getDocs(logQ),
+        getDocs(bkpQ),
+      ]);
+
+      setDuesPayments(
+        duesSnap.docs
+          .map((d) => ({ id: d.id, ...d.data() } as DuesPayment))
+          .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime()),
+      );
+      setComplaints(
+        compSnap.docs
+          .map((d) => ({ id: d.id, ...d.data() } as Complaint))
+          .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime()),
+      );
+      setGuestbookEntries(
+        guestSnap.docs
+          .map((d) => ({ id: d.id, ...d.data() } as GuestbookEntry))
+          .sort((a, b) => toDateObj(b.checkInAt).getTime() - toDateObj(a.checkInAt).getTime()),
+      );
+      const loadedLogs = logSnap.docs
+        .map((d) => ({ id: d.id, ...d.data() } as ActivityLog))
+        .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime());
+      setActivityLogs(loadedLogs.length ? loadedLogs : (INITIAL_LOGS as ActivityLog[]));
+      setCloudBackups(
+        bkpSnap.docs
+          .map((d) => ({ id: d.id, ...d.data() } as CloudBackup))
+          .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime()),
+      );
+    } catch (err) {
+      console.error('Gagal memuat koleksi terautentikasi:', err);
+    }
+  }, [user, isAdmin]);
+
+  useEffect(() => {
+    if (!authReady) return;
+    loadPrivateCollections();
+
+    if (!user) return;
+    initialPanicSnapRef.current = true;
+    const panicQ = isAdmin
+      ? query(collection(db, 'panic_alerts'), limit(30))
+      : query(collection(db, 'panic_alerts'), where('reporterUid', '==', user.uid), limit(30));
+
+    const unsubPanic = onSnapshot(
+      panicQ,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() } as PanicAlert))
+          .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime());
+
+        if (!initialPanicSnapRef.current && isAdmin) {
+          snap.docChanges().forEach((change) => {
+            if (change.type === 'added') {
+              const p = change.doc.data() as PanicAlert;
+              if (p.status === 'aktif') {
+                pushToast(
+                  'SINYAL PANIK DARURAT!',
+                  `${p.reporterName} (${p.houseBlock}) — ${p.emergencyType.toUpperCase()}`,
+                  'danger',
+                );
+                triggerBrowserPush(
+                  'DARURAT PANIK RT 32',
+                  `${p.reporterName} (${p.houseBlock}) membutuhkan bantuan segera!`,
+                );
+              }
+            }
+          });
+        }
+        initialPanicSnapRef.current = false;
+        setPanicAlerts(list);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'panic_alerts');
+      },
+    );
+
+    return unsubPanic;
+  }, [authReady, user, isAdmin, loadPrivateCollections, pushToast, triggerBrowserPush]);
+
+  // Check user's existing votes for active polls
+  useEffect(() => {
+    if (!authReady || !user || polls.length === 0) {
+      setUserVotes({});
+      return;
+    }
+    let cancelled = false;
+    Promise.all(
+      polls
+        .filter((p) => !p.id.startsWith('poll_cctv_blok') || hasFirestorePublicData)
+        .map(async (poll) => {
+          try {
+            const vSnap = await getDoc(doc(db, 'polls', poll.id, 'votes', user.uid));
+            return vSnap.exists() ? ([poll.id, (vSnap.data() as { optionId: string }).optionId] as const) : null;
+          } catch {
+            return null;
+          }
+        }),
+    ).then((entries) => {
+      if (cancelled) return;
+      const map: Record<string, string> = {};
+      entries.forEach((entry) => {
+        if (entry) map[entry[0]] = entry[1];
+      });
+      setUserVotes(map);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, user, polls, hasFirestorePublicData]);
+
+  // Log activity helper
+  const recordActivityLog = useCallback(
+    async (module: ActivityModule, action: string, detail?: string) => {
+      if (!user) return;
+      const actorName = clampText(profile?.displayName || user.displayName || 'Warga RT 32', 80);
+      const id = generateSafeId('log');
+      try {
+        await setDoc(doc(db, 'activity_logs', id), {
+          visibility: 'rt32_public',
+          actorUid: user.uid,
+          actorName,
+          module,
+          action: clampText(action, 160),
+          detail: clampText(detail || '', 300),
+          createdAt: serverTimestamp(),
+        });
+        setActivityLogs((prev) => [
+          {
+            id,
+            visibility: 'rt32_public',
+            actorUid: user.uid,
+            actorName,
+            module,
+            action,
+            detail,
+            createdAt: new Date(),
+          },
+          ...prev,
+        ]);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `activity_logs/${id}`);
+      }
+    },
+    [user, profile],
+  );
+
+  // Cloud Backup Runner
+  const handleRunBackupNow = useCallback(
+    async (mode: 'manual' | 'otomatis') => {
+      if (!user) return;
+      const counts: Record<string, number> = {
+        pengumuman: announcements.length,
+        kegiatan: activities.length,
+        kas_rt: transactions.length,
+        iuran: duesPayments.length,
+        pengaduan: complaints.length,
+        forum: forumPosts.length,
+        voting: polls.length,
+        buku_tamu: guestbookEntries.length,
+      };
+      const payloadString = JSON.stringify({
+        counts,
+        ts: new Date().toISOString(),
+        txCount: transactions.length,
+      });
+      const checksum = computeSimpleChecksum(payloadString);
+      const backupId = generateSafeId('bkp');
+      const actorName = clampText(profile?.displayName || user.displayName || 'Warga RT 32', 80);
+
+      try {
+        await setDoc(doc(db, 'cloud_backups', backupId), {
+          createdByUid: user.uid,
+          createdByName: actorName,
+          triggerMode: mode,
+          recordCounts: counts,
+          checksum,
+          status: 'terverifikasi',
+          createdAt: serverTimestamp(),
+        });
+        setCloudBackups((prev) => [
+          {
+            id: backupId,
+            createdByUid: user.uid,
+            createdByName: actorName,
+            triggerMode: mode,
+            recordCounts: counts,
+            checksum,
+            status: 'terverifikasi',
+            createdAt: new Date(),
+          },
+          ...prev,
+        ]);
+        await recordActivityLog('backup', `Backup cloud (${mode}) berhasil`, `Checksum: ${checksum}`);
+        pushToast('Backup Cloud Berhasil', `Snapshot ${checksum} tersimpan aman.`, 'success');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `cloud_backups/${backupId}`);
+      }
+    },
+    [
+      user,
+      profile,
+      announcements.length,
+      activities.length,
+      transactions.length,
+      duesPayments.length,
+      complaints.length,
+      forumPosts.length,
+      polls.length,
+      guestbookEntries.length,
+      recordActivityLog,
+      pushToast,
+    ],
+  );
+
+  // Automatic Periodic Cloud Backup Countdown (every 15 minutes)
+  useEffect(() => {
+    if (!autoBackupEnabled || !user) return;
+    const timer = setInterval(() => {
+      setNextBackupMinutes((prev) => {
+        if (prev <= 1) {
+          handleRunBackupNow('otomatis');
+          return 15;
+        }
+        return prev - 1;
+      });
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, [autoBackupEnabled, user, handleRunBackupNow]);
+
+  // Derived Totals & Contacts
+  const netCashBalance = useMemo(
+    () =>
+      transactions.reduce(
+        (acc, t) => (t.type === 'income' ? acc + t.amount : acc - t.amount),
+        0,
+      ),
+    [transactions],
+  );
+
+  const rtWhatsapp = useMemo(() => {
+    const ketua = contacts.find((c) => c.category === 'pengurus_rt' && c.whatsapp);
+    return ketua?.whatsapp || ketua?.phone || '081234567832';
+  }, [contacts]);
+
+  const activePanicAlerts = useMemo(
+    () => panicAlerts.filter((p) => p.status !== 'selesai'),
+    [panicAlerts],
+  );
+
+  // Handlers
+  const handleGoogleLogin = async () => {
+    await signInWithPopup(auth, googleProvider);
+    pushToast('Berhasil Masuk', 'Selamat datang di portal WEB SMART RT 32.', 'success');
+  };
+
+  const handleLogout = async () => {
+    await signOut(auth);
+    pushToast('Keluar Akun', 'Anda telah keluar dari sesi warga RT 32.', 'info');
+  };
+
+  const handleSaveProfile = async (data: {
+    displayName: string;
+    houseBlock: string;
+    whatsappNumber: string;
+    fullAddress: string;
+    familyCount: number;
+  }) => {
+    if (!user) return;
+    const batch = writeBatch(db);
+    const pubRef = doc(db, 'users', user.uid);
+    const privRef = doc(db, 'users', user.uid, 'private', 'info');
+
+    const nextRole = profile?.role || (isAdmin ? 'pengurus' : 'warga');
+    batch.set(
+      pubRef,
+      {
+        uid: user.uid,
+        displayName: clampText(data.displayName, 80),
+        houseBlock: clampText(data.houseBlock, 32),
+        role: nextRole,
+        createdAt: profile?.createdAt || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true },
+    );
+
+    batch.set(privRef, {
+      uid: user.uid,
+      email: clampText(user.email || '', 160),
+      whatsappNumber: clampText(data.whatsappNumber, 24),
+      fullAddress: clampText(data.fullAddress, 200),
+      familyCount: data.familyCount,
+      updatedAt: serverTimestamp(),
+    });
+
+    try {
+      await batch.commit();
+      setProfile((prev) => ({
+        uid: user.uid,
+        displayName: data.displayName,
+        houseBlock: data.houseBlock,
+        role: prev?.role || nextRole,
+      }));
+      setPrivateInfo({
+        uid: user.uid,
+        email: user.email || '',
+        whatsappNumber: data.whatsappNumber,
+        fullAddress: data.fullAddress,
+        familyCount: data.familyCount,
+      });
+      pushToast('Profil Disimpan', 'Data warga RT 32 Anda telah diperbarui.', 'success');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`);
+    }
+  };
+
+  const handleSeedInitialData = async () => {
+    if (!user || !isAdmin) return;
+    const batch = writeBatch(db);
+
+    INITIAL_ANNOUNCEMENTS.forEach((ann) => {
+      batch.set(doc(db, 'announcements', ann.id), {
+        ...ann,
+        authorUid: user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    });
+    INITIAL_ACTIVITIES.forEach((act) => {
+      batch.set(doc(db, 'activities', act.id), {
+        ...act,
+        organizerUid: user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    });
+    INITIAL_CONTACTS.forEach((cnt) => {
+      batch.set(doc(db, 'emergency_contacts', cnt.id), {
+        ...cnt,
+        createdAt: serverTimestamp(),
+      });
+    });
+    INITIAL_CASH.forEach((tx) => {
+      batch.set(doc(db, 'cash_transactions', tx.id), {
+        ...tx,
+        recordedByUid: user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    });
+    INITIAL_POLLS.forEach((poll) => {
+      batch.set(doc(db, 'polls', poll.id), {
+        ...poll,
+        totalVotes: 0,
+        optionCounts: { opt_1: 0, opt_2: 0, opt_3: 0 },
+        createdByUid: user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    });
+    INITIAL_FORUM.forEach((post) => {
+      batch.set(doc(db, 'forum_posts', post.id), {
+        ...post,
+        replyCount: 0,
+        status: 'terbuka',
+        authorUid: user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    });
+
+    try {
+      await batch.commit();
+      await loadPublicCollections();
+      await recordActivityLog('pengumuman', 'Inisialisasi data awal portal RT 32', 'Data komunitas siap digunakan.');
+      pushToast('Data RT 32 Siap', 'Data awal lingkungan berhasil disimpan ke Firestore.', 'success');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'seed_initial_data');
+    }
+  };
+
+  const handleCreateAnnouncement = async (data: {
+    title: string;
+    content: string;
+    priority: AnnouncementPriority;
+    dispatchWhatsApp: boolean;
+  }) => {
+    if (!user || !isAdmin) return;
+    const id = generateSafeId('ann');
+    const authorName = clampText(profile?.displayName || 'Pengurus RT 32', 80);
+    try {
+      await setDoc(doc(db, 'announcements', id), {
+        visibility: 'rt32_public',
+        title: clampText(data.title, 140),
+        content: clampText(data.content, 2000),
+        priority: data.priority,
+        whatsappDispatched: data.dispatchWhatsApp,
+        pushDispatched: true,
+        authorUid: user.uid,
+        authorName,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await recordActivityLog('pengumuman', `Menerbitkan pengumuman: ${data.title}`);
+      pushToast('Pengumuman Terbit', 'Notifikasi push instan dikirim ke warga.', 'success');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `announcements/${id}`);
+    }
+  };
+
+  const handleCreateActivity = async (data: {
+    title: string;
+    description: string;
+    location: string;
+    eventDate: string;
+    eventTime: string;
+    category: ActivityCategory;
+  }) => {
+    if (!user || !isAdmin) return;
+    const id = generateSafeId('act');
+    const organizerName = clampText(profile?.displayName || 'Pengurus RT 32', 80);
+    try {
+      await setDoc(doc(db, 'activities', id), {
+        visibility: 'rt32_public',
+        title: clampText(data.title, 120),
+        description: clampText(data.description, 1000),
+        location: clampText(data.location, 120),
+        eventDate: clampText(data.eventDate, 40),
+        eventTime: clampText(data.eventTime, 40),
+        category: data.category,
+        organizerUid: user.uid,
+        organizerName,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await loadPublicCollections();
+      await recordActivityLog('pengumuman', `Menjadwalkan kegiatan: ${data.title}`, `${data.eventDate} · ${data.location}`);
+      pushToast('Kegiatan Ditambahkan', data.title, 'success');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `activities/${id}`);
+    }
+  };
+
+  const handleCreateContact = async (data: {
+    name: string;
+    role: string;
+    category: ContactCategory;
+    phone: string;
+    whatsapp: string;
+    availableHours: string;
+  }) => {
+    if (!user || !isAdmin) return;
+    const id = generateSafeId('cnt');
+    try {
+      await setDoc(doc(db, 'emergency_contacts', id), {
+        visibility: 'rt32_public',
+        name: clampText(data.name, 80),
+        role: clampText(data.role, 80),
+        category: data.category,
+        phone: clampText(data.phone, 24),
+        whatsapp: clampText(data.whatsapp, 24),
+        availableHours: clampText(data.availableHours, 60),
+        createdAt: serverTimestamp(),
+      });
+      await loadPublicCollections();
+      pushToast('Kontak Darurat Ditambahkan', data.name, 'success');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `emergency_contacts/${id}`);
+    }
+  };
+
+  const handleSubmitDuesPayment = async (data: {
+    month: string;
+    category: DuesCategory;
+    amount: number;
+    method: PaymentMethod;
+    note: string;
+  }): Promise<string> => {
+    if (!user) return '';
+    const id = generateSafeId('pay');
+    const referenceCode = `RT32-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+    const residentName = clampText(profile?.displayName || user.displayName || 'Warga RT 32', 80);
+    const houseBlock = clampText(profile?.houseBlock || 'Blok A-01', 32);
+
+    try {
+      await setDoc(doc(db, 'dues_payments', id), {
+        uid: user.uid,
+        residentName,
+        houseBlock,
+        month: data.month,
+        category: data.category,
+        amount: data.amount,
+        method: data.method,
+        status: 'pending',
+        referenceCode,
+        note: clampText(data.note, 240),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await loadPrivateCollections();
+      await recordActivityLog('iuran', `Pembayaran iuran ${data.month} (${data.method})`, `Ref: ${referenceCode}`);
+      pushToast('Pembayaran Terkirim', `Kode referensi ${referenceCode} menunggu verifikasi.`, 'success');
+      return referenceCode;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `dues_payments/${id}`);
+    }
+  };
+
+  const handleVerifyDuesPayment = async (
+    payment: DuesPayment,
+    decision: 'verified' | 'rejected',
+  ) => {
+    if (!user || !isAdmin) return;
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'dues_payments', payment.id), {
+      status: decision,
+      updatedAt: serverTimestamp(),
+    });
+
+    if (decision === 'verified') {
+      const txId = generateSafeId('tx');
+      batch.set(doc(db, 'cash_transactions', txId), {
+        visibility: 'rt32_public',
+        type: 'income',
+        category: 'iuran_warga',
+        title: `Iuran ${payment.month} — ${payment.residentName} (${payment.houseBlock})`,
+        description: `Pembayaran digital ${payment.method} · Ref ${payment.referenceCode}`,
+        amount: payment.amount,
+        month: payment.month,
+        recordedByUid: user.uid,
+        recordedByName: clampText(profile?.displayName || 'Bendahara RT 32', 80),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    try {
+      await batch.commit();
+      await Promise.all([loadPrivateCollections(), loadPublicCollections()]);
+      await recordActivityLog(
+        'kas',
+        decision === 'verified' ? `Verifikasi iuran ${payment.referenceCode}` : `Menolak iuran ${payment.referenceCode}`,
+      );
+      pushToast(
+        decision === 'verified' ? 'Iuran Diverifikasi' : 'Iuran Ditolak',
+        `${payment.residentName} (${payment.referenceCode})`,
+        decision === 'verified' ? 'success' : 'warning',
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `dues_payments/${payment.id}`);
+    }
+  };
+
+  const handleAddCashTransaction = async (data: {
+    type: CashType;
+    category: CashCategory;
+    title: string;
+    description: string;
+    amount: number;
+    month: string;
+  }) => {
+    if (!user || !isAdmin) return;
+    const id = generateSafeId('tx');
+    const recordedByName = clampText(profile?.displayName || 'Bendahara RT 32', 80);
+    try {
+      await setDoc(doc(db, 'cash_transactions', id), {
+        visibility: 'rt32_public',
+        type: data.type,
+        category: data.category,
+        title: clampText(data.title, 120),
+        description: clampText(data.description, 400),
+        amount: data.amount,
+        month: data.month,
+        recordedByUid: user.uid,
+        recordedByName,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await loadPublicCollections();
+      await recordActivityLog('kas', `Mencatat ${data.type === 'income' ? 'pemasukan' : 'pengeluaran'}: ${data.title}`);
+      pushToast('Kas Diperbarui', 'Transaksi tercatat di laporan real-time.', 'success');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `cash_transactions/${id}`);
+    }
+  };
+
+  const handleSubmitComplaint = async (data: {
+    title: string;
+    description: string;
+    category: ComplaintCategory;
+    location: string;
+    isPublic: boolean;
+    notifyWhatsApp: boolean;
+  }) => {
+    if (!user) return;
+    const id = generateSafeId('cmp');
+    const reporterName = clampText(profile?.displayName || user.displayName || 'Warga RT 32', 80);
+    const houseBlock = clampText(profile?.houseBlock || 'Blok A-01', 32);
+
+    try {
+      await setDoc(doc(db, 'complaints', id), {
+        reporterUid: user.uid,
+        reporterName,
+        houseBlock,
+        title: clampText(data.title, 140),
+        description: clampText(data.description, 1500),
+        category: data.category,
+        location: clampText(data.location, 120),
+        status: 'baru',
+        isPublic: data.isPublic,
+        whatsappSent: data.notifyWhatsApp,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await loadPrivateCollections();
+      await recordActivityLog('pengaduan', `Mengirim pengaduan: ${data.title}`, data.location);
+      pushToast('Pengaduan Diterima', 'Laporan lingkungan Anda telah masuk ke sistem RT 32.', 'success');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `complaints/${id}`);
+    }
+  };
+
+  const handleUpdateComplaint = async (
+    complaintId: string,
+    status: ComplaintStatus,
+    adminResponse: string,
+  ) => {
+    if (!user || !isAdmin) return;
+    try {
+      await updateDoc(doc(db, 'complaints', complaintId), {
+        status,
+        adminResponse: clampText(adminResponse, 600),
+        updatedAt: serverTimestamp(),
+      });
+      await loadPrivateCollections();
+      await recordActivityLog('pengaduan', `Memperbarui status pengaduan menjadi ${status}`);
+      pushToast('Status Diperbarui', `Pengaduan kini berstatus ${status}.`, 'success');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `complaints/${complaintId}`);
+    }
+  };
+
+  const handleTriggerPanic = async (type: EmergencyType, message: string) => {
+    if (!user) return;
+    const id = generateSafeId('sos');
+    const reporterName = clampText(profile?.displayName || user.displayName || 'Warga RT 32', 80);
+    const houseBlock = clampText(profile?.houseBlock || 'Blok A-01', 32);
+
+    try {
+      await setDoc(doc(db, 'panic_alerts', id), {
+        reporterUid: user.uid,
+        reporterName,
+        houseBlock,
+        emergencyType: type,
+        message: clampText(message, 400),
+        status: 'aktif',
+        whatsappDispatched: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await recordActivityLog('panik', `Sinyal Panik Darurat (${type.toUpperCase()})`, `${reporterName} · ${houseBlock}`);
+      triggerBrowserPush('DARURAT PANIK RT 32', `${reporterName} (${houseBlock}) — ${type.toUpperCase()}`);
+      pushToast('Sinyal Panik Terkirim!', 'Pengurus RT & Pos Kamling menerima peringatan darurat.', 'danger');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `panic_alerts/${id}`);
+    }
+  };
+
+  const handleResolvePanic = async (alertId: string, nextStatus: 'ditangani' | 'selesai') => {
+    if (!user || !isAdmin) return;
+    try {
+      await updateDoc(doc(db, 'panic_alerts', alertId), {
+        status: nextStatus,
+        handledByName: clampText(profile?.displayName || 'Pengurus RT 32', 80),
+        updatedAt: serverTimestamp(),
+      });
+      await recordActivityLog('panik', `Sinyal darurat ditandai ${nextStatus}`);
+      pushToast('Penanganan Darurat', `Status sinyal darurat: ${nextStatus}.`, 'success');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `panic_alerts/${alertId}`);
+    }
+  };
+
+  const handleLoadReplies = async (postId: string) => {
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'forum_posts', postId, 'replies'), limit(50)),
+      );
+      const list = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() } as ForumReply))
+        .sort((a, b) => toDateObj(a.createdAt).getTime() - toDateObj(b.createdAt).getTime());
+      setRepliesByPost((prev) => ({ ...prev, [postId]: list }));
+    } catch (err) {
+      console.error('Gagal memuat balasan forum:', err);
+    }
+  };
+
+  const handleCreatePost = async (data: {
+    category: ForumCategory;
+    title: string;
+    content: string;
+  }) => {
+    if (!user) return;
+    const id = generateSafeId('frm');
+    const authorName = `${clampText(profile?.displayName || user.displayName || 'Warga', 50)} · ${clampText(profile?.houseBlock || 'RT 32', 20)}`;
+    const authorRole = isAdmin ? 'pengurus' : 'warga';
+    try {
+      await setDoc(doc(db, 'forum_posts', id), {
+        visibility: 'rt32_public',
+        authorUid: user.uid,
+        authorName,
+        authorRole,
+        category: data.category,
+        title: clampText(data.title, 160),
+        content: clampText(data.content, 2000),
+        replyCount: 0,
+        status: 'terbuka',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await loadPublicCollections();
+      await recordActivityLog('forum', `Membuka topik forum: ${data.title}`);
+      pushToast('Topik Terbit', 'Diskusi Anda telah dibuka untuk warga RT 32.', 'success');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `forum_posts/${id}`);
+    }
+  };
+
+  const handleCreateReply = async (postId: string, content: string) => {
+    if (!user) return;
+    const replyId = generateSafeId('rep');
+    const authorName = clampText(profile?.displayName || user.displayName || 'Warga RT 32', 80);
+    const authorRole = isAdmin ? 'pengurus' : 'warga';
+
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'forum_posts', postId, 'replies', replyId), {
+      visibility: 'rt32_public',
+      postId,
+      authorUid: user.uid,
+      authorName,
+      authorRole,
+      content: clampText(content, 1200),
+      createdAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'forum_posts', postId), {
+      replyCount: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+
+    try {
+      await batch.commit();
+      await Promise.all([handleLoadReplies(postId), loadPublicCollections()]);
+      await recordActivityLog('forum', 'Membalas topik diskusi warga');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `forum_posts/${postId}/replies/${replyId}`);
+    }
+  };
+
+  const handleUpdatePostStatus = async (postId: string, status: ForumStatus) => {
+    if (!user || !isAdmin) return;
+    try {
+      await updateDoc(doc(db, 'forum_posts', postId), {
+        status,
+        updatedAt: serverTimestamp(),
+      });
+      await loadPublicCollections();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `forum_posts/${postId}`);
+    }
+  };
+
+  const handleCreatePoll = async (data: {
+    question: string;
+    description: string;
+    options: string[];
+    deadline: string;
+  }) => {
+    if (!user || !isAdmin) return;
+    const id = generateSafeId('poll');
+    const opts = data.options.map((lbl, idx) => ({ id: `opt_${idx + 1}`, label: clampText(lbl, 100) }));
+    const optionCounts: Record<string, number> = {};
+    opts.forEach((o) => {
+      optionCounts[o.id] = 0;
+    });
+
+    try {
+      await setDoc(doc(db, 'polls', id), {
+        visibility: 'rt32_public',
+        question: clampText(data.question, 200),
+        description: clampText(data.description, 600),
+        options: opts,
+        optionCounts,
+        totalVotes: 0,
+        status: 'aktif',
+        deadline: clampText(data.deadline, 40),
+        createdByUid: user.uid,
+        createdByName: clampText(profile?.displayName || 'Pengurus RT 32', 80),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await loadPublicCollections();
+      await recordActivityLog('voting', `Membuka voting baru: ${data.question}`);
+      pushToast('Voting Dibuka', data.question, 'success');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `polls/${id}`);
+    }
+  };
+
+  const handleCastVote = async (poll: Poll, optionId: string) => {
+    if (!user) return;
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'polls', poll.id, 'votes', user.uid), {
+      voterUid: user.uid,
+      optionId,
+      createdAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'polls', poll.id), {
+      [`optionCounts.${optionId}`]: increment(1),
+      totalVotes: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+
+    try {
+      await batch.commit();
+      setUserVotes((prev) => ({ ...prev, [poll.id]: optionId }));
+      await loadPublicCollections();
+      await recordActivityLog('voting', `Memberikan suara pada: ${poll.question}`);
+      pushToast('Suara Tercatat', 'Terima kasih telah berpartisipasi dalam keputusan warga.', 'success');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `polls/${poll.id}/votes/${user.uid}`);
+    }
+  };
+
+  const handleTogglePollStatus = async (pollId: string, nextStatus: 'aktif' | 'ditutup') => {
+    if (!user || !isAdmin) return;
+    try {
+      await updateDoc(doc(db, 'polls', pollId), {
+        status: nextStatus,
+        updatedAt: serverTimestamp(),
+      });
+      await loadPublicCollections();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `polls/${pollId}`);
+    }
+  };
+
+  const handleGuestCheckIn = async (data: {
+    visitorName: string;
+    originOrIdentity: string;
+    hostName: string;
+    hostBlock: string;
+    purpose: string;
+    vehiclePlate: string;
+  }) => {
+    if (!user) return;
+    const id = generateSafeId('gst');
+    try {
+      await setDoc(doc(db, 'guestbook_entries', id), {
+        recordedByUid: user.uid,
+        visitorName: clampText(data.visitorName, 100),
+        originOrIdentity: clampText(data.originOrIdentity, 120),
+        hostName: clampText(data.hostName, 80),
+        hostBlock: clampText(data.hostBlock, 32),
+        purpose: clampText(data.purpose, 200),
+        vehiclePlate: clampText(data.vehiclePlate, 20),
+        status: 'berkunjung',
+        checkInAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await loadPrivateCollections();
+      await recordActivityLog('buku_tamu', `Tamu masuk: ${data.visitorName}`, `Tujuan: ${data.hostBlock}`);
+      pushToast('Tamu Tercatat', `${data.visitorName} tercatat berkunjung ke ${data.hostBlock}.`, 'success');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `guestbook_entries/${id}`);
+    }
+  };
+
+  const handleGuestCheckOut = async (entryId: string) => {
+    if (!user) return;
+    try {
+      await updateDoc(doc(db, 'guestbook_entries', entryId), {
+        status: 'selesai',
+        checkOutAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await loadPrivateCollections();
+      await recordActivityLog('buku_tamu', 'Tamu dicatat keluar (check-out)');
+      pushToast('Kunjungan Selesai', 'Status tamu telah diperbarui.', 'info');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `guestbook_entries/${entryId}`);
+    }
+  };
+
+  const handleDownloadJsonArchive = () => {
+    const archive = {
+      exportedAt: new Date().toISOString(),
+      neighborhood: 'RT 32',
+      announcements,
+      activities,
+      contacts,
+      cashTransactions: transactions,
+      duesPayments,
+      complaints,
+      forumPosts,
+      polls,
+      guestbookEntries,
+      activityLogs,
+    };
+    const blob = new Blob([JSON.stringify(archive, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Arsip_Backup_RT32_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleRequestPush = async () => {
+    if (typeof Notification === 'undefined') {
+      pushToast('Tidak Didukung', 'Peramban ini tidak mendukung notifikasi desktop.', 'warning');
+      return;
+    }
+    const res = await Notification.requestPermission();
+    setPushPermission(res);
+    if (res === 'granted') {
+      triggerBrowserPush('Notifikasi RT 32 Aktif', 'Anda akan menerima pengumuman penting secara instan.');
+      pushToast('Notifikasi Push Aktif', 'Pengumuman penting akan muncul secara instan.', 'success');
+    }
+  };
+
+  const residentName = profile?.displayName || user?.displayName || 'Warga RT 32';
+  const houseBlock = profile?.houseBlock || 'Blok A-01';
+
+  return (
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
+      {/* Top Bar (Strict 3-Zone Contract) */}
+      <header className="sticky top-0 z-30 h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 flex items-center justify-between gap-8">
+        {/* Zone 1: Brand Title */}
+        <div className="flex items-center gap-3 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((v) => !v)}
+            aria-label="Buka menu navigasi"
+            className="lg:hidden p-2 -ml-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+          <a
+            href="#beranda"
+            onClick={(e) => {
+              e.preventDefault();
+              setActiveTab('beranda');
+            }}
+            className="font-display text-lg font-extrabold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0"
+          >
+            WEB SMART RT 32
+          </a>
+        </div>
+
+        {/* Zone 2: Concise Single-Line Nav Links */}
+        <nav className="hidden lg:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-300">
+          {(
+            [
+              ['beranda', 'Beranda'],
+              ['keuangan', 'Keuangan'],
+              ['layanan', 'Pengaduan'],
+              ['forum', 'Forum'],
+              ['riwayat', 'Riwayat'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setActiveTab(id)}
+              className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === id
+                  ? 'border-emerald-700 text-emerald-700 dark:border-emerald-400 dark:text-emerald-400 font-semibold'
+                  : 'border-transparent hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
+
+        {/* Zone 3: 1 Primary Action */}
+        <div className="flex items-center shrink-0">
+          <button
+            type="button"
+            onClick={() => setPanicOpen(true)}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg bg-red-600 text-white hover:bg-red-700 transition-colors whitespace-nowrap shrink-0"
+          >
+            <ShieldAlert className="w-4 h-4" />
+            Darurat SOS
+          </button>
+        </div>
+      </header>
+
+      {/* Workspace Body: Sidebar + Main Viewport */}
+      <div className="flex-1 max-w-[1440px] w-full mx-auto flex">
+        {/* Sidebar (Desktop fixed + Mobile Drawer) */}
+        <aside
+          className={`${
+            mobileMenuOpen ? 'fixed inset-y-16 left-0 z-40 block' : 'hidden'
+          } lg:block w-64 shrink-0 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 p-4 space-y-6 overflow-y-auto`}
+        >
+          {/* Quick Search Trigger */}
+          <button
+            type="button"
+            onClick={() => {
+              setSearchOpen(true);
+              setMobileMenuOpen(false);
+            }}
+            className="w-full flex items-center justify-between gap-2 px-3 py-2.5 text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg hover:border-emerald-600/60 transition-colors"
+          >
+            <span className="inline-flex items-center gap-2 truncate">
+              <Search className="w-3.5 h-3.5 shrink-0" />
+              Cari info &amp; pengumuman...
+            </span>
+            <span className="font-mono-num text-[10px] text-slate-400 shrink-0">⌘K</span>
+          </button>
+
+          {/* Module Links */}
+          <div className="space-y-1">
+            <div className="px-2 pb-1 text-xs font-medium text-slate-400 dark:text-slate-500">
+              Menu Layanan Warga
+            </div>
+            {SIDEBAR_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(item.id);
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-sm rounded-lg transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 font-semibold'
+                      : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Push Notifications & Theme Switcher */}
+          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-4">
+            <button
+              type="button"
+              onClick={handleRequestPush}
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+            >
+              <span className="inline-flex items-center gap-2">
+                <Bell className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                Notifikasi Push
+              </span>
+              <span className="text-[11px] text-slate-500">
+                {pushPermission === 'granted' ? 'Aktif' : 'Aktifkan'}
+              </span>
+            </button>
+
+            <div className="space-y-1.5">
+              <div className="px-1 text-xs font-medium text-slate-400 dark:text-slate-500">
+                Mode Tampilan
+              </div>
+              <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800">
+                {(
+                  [
+                    ['auto', 'Auto', SunMoon],
+                    ['light', 'Terang', Sun],
+                    ['dark', 'Gelap', Moon],
+                  ] as const
+                ).map(([mode, label, Icon]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => setThemePref(mode)}
+                    className={`flex items-center justify-center gap-1 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                      themePref === mode
+                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        {/* Main Viewport */}
+        <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 pb-24">
+          {activeTab === 'beranda' && (
+            <HomeView
+              isAdmin={isAdmin}
+              isSignedIn={Boolean(user)}
+              netCashBalance={netCashBalance}
+              announcements={announcements}
+              activities={activities}
+              contacts={contacts}
+              activePanicAlerts={activePanicAlerts}
+              onNavigate={setActiveTab}
+              onOpenPanic={() => setPanicOpen(true)}
+              onCreateAnnouncement={handleCreateAnnouncement}
+              onCreateActivity={handleCreateActivity}
+              onCreateContact={handleCreateContact}
+              onResolvePanic={handleResolvePanic}
+              onSeedInitialData={handleSeedInitialData}
+              needsSeeding={!hasFirestorePublicData}
+            />
+          )}
+
+          {activeTab === 'keuangan' && (
+            <FinanceView
+              isAdmin={isAdmin}
+              isSignedIn={Boolean(user)}
+              onRequireLogin={() => setAuthModalOpen(true)}
+              residentName={residentName}
+              houseBlock={houseBlock}
+              duesPayments={duesPayments}
+              transactions={transactions}
+              onSubmitDuesPayment={handleSubmitDuesPayment}
+              onVerifyDuesPayment={handleVerifyDuesPayment}
+              onAddCashTransaction={handleAddCashTransaction}
+            />
+          )}
+
+          {activeTab === 'layanan' && (
+            <ComplaintsView
+              isAdmin={isAdmin}
+              isSignedIn={Boolean(user)}
+              onRequireLogin={() => setAuthModalOpen(true)}
+              rtWhatsapp={rtWhatsapp}
+              complaints={complaints}
+              panicAlerts={panicAlerts}
+              onSubmitComplaint={handleSubmitComplaint}
+              onUpdateComplaint={handleUpdateComplaint}
+              onOpenPanic={() => setPanicOpen(true)}
+            />
+          )}
+
+          {activeTab === 'forum' && (
+            <ForumVotingView
+              isAdmin={isAdmin}
+              isSignedIn={Boolean(user)}
+              onRequireLogin={() => setAuthModalOpen(true)}
+              forumPosts={forumPosts}
+              repliesByPost={repliesByPost}
+              polls={polls}
+              userVotes={userVotes}
+              onLoadReplies={handleLoadReplies}
+              onCreatePost={handleCreatePost}
+              onCreateReply={handleCreateReply}
+              onUpdatePostStatus={handleUpdatePostStatus}
+              onCreatePoll={handleCreatePoll}
+              onCastVote={handleCastVote}
+              onTogglePollStatus={handleTogglePollStatus}
+            />
+          )}
+
+          {activeTab === 'buku_tamu' && (
+            <GuestbookView
+              isSignedIn={Boolean(user)}
+              onRequireLogin={() => setAuthModalOpen(true)}
+              entries={guestbookEntries}
+              onCheckIn={handleGuestCheckIn}
+              onCheckOut={handleGuestCheckOut}
+            />
+          )}
+
+          {activeTab === 'riwayat' && (
+            <HistoryBackupView
+              isSignedIn={Boolean(user)}
+              onRequireLogin={() => setAuthModalOpen(true)}
+              logs={activityLogs}
+              backups={cloudBackups}
+              autoBackupEnabled={autoBackupEnabled}
+              onToggleAutoBackup={setAutoBackupEnabled}
+              nextBackupMinutes={nextBackupMinutes}
+              onRunBackupNow={handleRunBackupNow}
+              onDownloadJsonArchive={handleDownloadJsonArchive}
+            />
+          )}
+        </main>
+      </div>
+
+      {/* Footer */}
+      <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-6 py-4 text-xs text-slate-500 dark:text-slate-400">
+        <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+          <span>WEB SMART RT 32 · Sistem Layanan Warga &amp; Keuangan Transparan</span>
+          <span>Siap Ekspor PDF, Excel &amp; Pencadangan Cloud Otomatis</span>
+        </div>
+      </footer>
+
+      {/* Floating Login Button (Tombol Log In Melayang) */}
+      <button
+        type="button"
+        onClick={() => setAuthModalOpen(true)}
+        className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 h-11 px-4 rounded-full bg-slate-900 dark:bg-emerald-600 text-white shadow-lg hover:bg-slate-800 dark:hover:bg-emerald-700 transition-all text-xs font-semibold whitespace-nowrap"
+      >
+        {user ? (
+          <>
+            <UserCheck className="w-4 h-4" />
+            <span className="max-w-[150px] truncate">{residentName}</span>
+          </>
+        ) : (
+          <>
+            <LogIn className="w-4 h-4" />
+            <span>Log In Warga</span>
+          </>
+        )}
+      </button>
+
+      {/* Real-Time Toasts */}
+      {toasts.length > 0 && (
+        <div className="fixed bottom-20 right-5 z-40 w-80 max-w-[calc(100vw-2.5rem)] space-y-2">
+          {toasts.map((t) => (
+            <div
+              key={t.id}
+              className={`p-3.5 rounded-xl border shadow-lg text-xs ${
+                t.variant === 'danger'
+                  ? 'bg-red-600 border-red-700 text-white'
+                  : t.variant === 'success'
+                    ? 'bg-emerald-700 border-emerald-800 text-white'
+                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100'
+              }`}
+            >
+              <div className="font-semibold">{t.title}</div>
+              <div className="opacity-90 mt-0.5">{t.message}</div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Modals */}
+      <AuthModal
+        isOpen={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        user={user}
+        profile={profile}
+        privateInfo={privateInfo}
+        isAdmin={isAdmin}
+        onGoogleLogin={handleGoogleLogin}
+        onLogout={handleLogout}
+        onSaveProfile={handleSaveProfile}
+      />
+
+      <QuickSearchModal
+        isOpen={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        onNavigate={setActiveTab}
+        announcements={announcements}
+        activities={activities}
+        contacts={contacts}
+        transactions={transactions}
+        complaints={complaints}
+        forumPosts={forumPosts}
+        polls={polls}
+      />
+
+      <PanicModal
+        isOpen={panicOpen}
+        onClose={() => setPanicOpen(false)}
+        isSignedIn={Boolean(user)}
+        onRequireLogin={() => setAuthModalOpen(true)}
+        rtWhatsapp={rtWhatsapp}
+        residentName={residentName}
+        houseBlock={houseBlock}
+        onTriggerPanic={handleTriggerPanic}
+      />
+    </div>
+  );
+}

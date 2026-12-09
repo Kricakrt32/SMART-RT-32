@@ -1,0 +1,483 @@
+import React, { useState } from 'react';
+import { Check, MessageSquare, Plus, Send, Vote } from 'lucide-react';
+import type { ForumCategory, ForumPost, ForumReply, ForumStatus, Poll } from '../types';
+import { formatDateTimeID } from '../utils/format';
+
+interface ForumVotingViewProps {
+  isAdmin: boolean;
+  isSignedIn: boolean;
+  onRequireLogin: () => void;
+  forumPosts: ForumPost[];
+  repliesByPost: Record<string, ForumReply[]>;
+  polls: Poll[];
+  userVotes: Record<string, string>;
+  onLoadReplies: (postId: string) => Promise<void>;
+  onCreatePost: (data: {
+    category: ForumCategory;
+    title: string;
+    content: string;
+  }) => Promise<void>;
+  onCreateReply: (postId: string, content: string) => Promise<void>;
+  onUpdatePostStatus: (postId: string, status: ForumStatus) => Promise<void>;
+  onCreatePoll: (data: {
+    question: string;
+    description: string;
+    options: string[];
+    deadline: string;
+  }) => Promise<void>;
+  onCastVote: (poll: Poll, optionId: string) => Promise<void>;
+  onTogglePollStatus: (pollId: string, nextStatus: 'aktif' | 'ditutup') => Promise<void>;
+}
+
+const FORUM_CAT_LABEL: Record<ForumCategory, string> = {
+  tanya_pengurus: 'Tanya Pengurus RT',
+  usulan: 'Usulan Warga',
+  diskusi_umum: 'Diskusi Umum',
+  keamanan: 'Keamanan & Ketertiban',
+};
+
+export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
+  isAdmin,
+  isSignedIn,
+  onRequireLogin,
+  forumPosts,
+  repliesByPost,
+  polls,
+  userVotes,
+  onLoadReplies,
+  onCreatePost,
+  onCreateReply,
+  onUpdatePostStatus,
+  onCreatePoll,
+  onCastVote,
+  onTogglePollStatus,
+}) => {
+  const [showPostForm, setShowPostForm] = useState(false);
+  const [postCat, setPostCat] = useState<ForumCategory>('tanya_pengurus');
+  const [postTitle, setPostTitle] = useState('');
+  const [postContent, setPostContent] = useState('');
+
+  const [expandedPostId, setExpandedPostId] = useState<string | null>(null);
+  const [replyDraft, setReplyDraft] = useState('');
+
+  const [showPollForm, setShowPollForm] = useState(false);
+  const [pollQuestion, setPollQuestion] = useState('');
+  const [pollDesc, setPollDesc] = useState('');
+  const [pollOptionsText, setPollOptionsText] = useState('Setuju\nPerlu Diskusi Ulang\nTidak Setuju');
+  const [pollDeadline, setPollDeadline] = useState('31 Des 2026');
+
+  const handleCreatePost = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isSignedIn) {
+      onRequireLogin();
+      return;
+    }
+    await onCreatePost({ category: postCat, title: postTitle, content: postContent });
+    setPostTitle('');
+    setPostContent('');
+    setShowPostForm(false);
+  };
+
+  const handleToggleThread = async (postId: string) => {
+    if (expandedPostId === postId) {
+      setExpandedPostId(null);
+      return;
+    }
+    setExpandedPostId(postId);
+    await onLoadReplies(postId);
+  };
+
+  const handleSendReply = async (e: React.FormEvent, postId: string) => {
+    e.preventDefault();
+    if (!isSignedIn) {
+      onRequireLogin();
+      return;
+    }
+    if (!replyDraft.trim()) return;
+    await onCreateReply(postId, replyDraft.trim());
+    setReplyDraft('');
+  };
+
+  const handleCreatePoll = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const lines = pollOptionsText
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .slice(0, 6);
+    if (lines.length < 2) return;
+    await onCreatePoll({
+      question: pollQuestion,
+      description: pollDesc,
+      options: lines,
+      deadline: pollDeadline,
+    });
+    setPollQuestion('');
+    setPollDesc('');
+    setShowPollForm(false);
+  };
+
+  return (
+    <div className="space-y-8">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
+        <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
+          Forum Diskusi & Voting Keputusan Warga
+        </h1>
+        <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
+          Tanya jawab langsung antara warga dan pengurus RT 32 serta jajak pendapat online yang transparan.
+        </p>
+      </section>
+
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Forum Diskusi & Tanya Jawab */}
+        <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+                Forum Diskusi & Tanya Pengurus
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                {forumPosts.length} topik musyawarah terbuka
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (!isSignedIn) {
+                  onRequireLogin();
+                  return;
+                }
+                setShowPostForm((v) => !v);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Mulai Topik
+            </button>
+          </div>
+
+          {showPostForm && (
+            <form
+              onSubmit={handleCreatePost}
+              className="p-4 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <select
+                  value={postCat}
+                  onChange={(e) => setPostCat(e.target.value as ForumCategory)}
+                  className="px-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                >
+                  {Object.entries(FORUM_CAT_LABEL).map(([k, lbl]) => (
+                    <option key={k} value={k}>
+                      {lbl}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  required
+                  minLength={3}
+                  maxLength={160}
+                  value={postTitle}
+                  onChange={(e) => setPostTitle(e.target.value)}
+                  placeholder="Judul pertanyaan atau usulan..."
+                  className="sm:col-span-2 px-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                />
+              </div>
+              <textarea
+                rows={3}
+                required
+                minLength={5}
+                maxLength={2000}
+                value={postContent}
+                onChange={(e) => setPostContent(e.target.value)}
+                placeholder="Tuliskan pertanyaan atau ide Anda untuk warga dan pengurus RT..."
+                className="w-full px-3 py-2 text-sm rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+              />
+              <button
+                type="submit"
+                className="px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800"
+              >
+                Terbitkan Topik Diskusi
+              </button>
+            </form>
+          )}
+
+          <div className="divide-y divide-slate-200 dark:divide-slate-800">
+            {forumPosts.map((post) => {
+              const replies = repliesByPost[post.id] || [];
+              const isExpanded = expandedPostId === post.id;
+              return (
+                <article key={post.id} className="py-4 first:pt-0 last:pb-0 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                    <div>
+                      <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                        {FORUM_CAT_LABEL[post.category]}
+                      </span>
+                      <span aria-hidden="true"> · </span>
+                      <span>{post.authorName}</span>
+                      <span aria-hidden="true"> · </span>
+                      <span className="font-mono-num">{formatDateTimeID(post.createdAt)}</span>
+                    </div>
+                    <span className="font-medium uppercase text-[11px]">{post.status}</span>
+                  </div>
+
+                  <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                    {post.title}
+                  </h3>
+                  <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                    {post.content}
+                  </p>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleThread(post.id)}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      {isExpanded ? 'Tutup Balasan' : `Lihat & Balas (${post.replyCount})`}
+                    </button>
+
+                    {isAdmin && post.status !== 'ditutup' && (
+                      <div className="flex items-center gap-2">
+                        {post.status !== 'terjawab' && (
+                          <button
+                            type="button"
+                            onClick={() => onUpdatePostStatus(post.id, 'terjawab')}
+                            className="text-xs text-slate-600 dark:text-slate-300 hover:text-emerald-700"
+                          >
+                            Tandai Terjawab
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onUpdatePostStatus(post.id, 'ditutup')}
+                          className="text-xs text-slate-500 hover:text-red-600"
+                        >
+                          Tutup Topik
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {isExpanded && (
+                    <div className="mt-3 pl-4 border-l border-slate-200 dark:border-slate-800 space-y-3">
+                      {replies.length === 0 ? (
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Belum ada balasan. Jadilah yang pertama menanggapi.
+                        </p>
+                      ) : (
+                        replies.map((r) => (
+                          <div key={r.id} className="space-y-1">
+                            <div className="text-xs text-slate-500 dark:text-slate-400">
+                              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                {r.authorName}
+                              </span>
+                              {r.authorRole === 'pengurus' && (
+                                <span className="text-emerald-700 dark:text-emerald-400"> · Pengurus RT</span>
+                              )}
+                              <span aria-hidden="true"> · </span>
+                              <span className="font-mono-num">{formatDateTimeID(r.createdAt)}</span>
+                            </div>
+                            <p className="text-sm text-slate-700 dark:text-slate-300">{r.content}</p>
+                          </div>
+                        ))
+                      )}
+
+                      {post.status !== 'ditutup' && (
+                        <form onSubmit={(e) => handleSendReply(e, post.id)} className="flex gap-2 pt-1">
+                          <input
+                            type="text"
+                            required
+                            minLength={2}
+                            maxLength={1200}
+                            value={replyDraft}
+                            onChange={(e) => setReplyDraft(e.target.value)}
+                            placeholder={isSignedIn ? 'Tulis balasan...' : 'Masuk untuk membalas...'}
+                            className="flex-1 px-3 py-1.5 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                          />
+                          <button
+                            type="submit"
+                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800"
+                          >
+                            <Send className="w-3 h-3" />
+                            Kirim
+                          </button>
+                        </form>
+                      )}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Voting / Jajak Pendapat Online */}
+        <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+                Voting Keputusan Bersama
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                1 warga terverifikasi berhak memberikan 1 suara
+              </p>
+            </div>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setShowPollForm((v) => !v)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Buat Voting
+              </button>
+            )}
+          </div>
+
+          {isAdmin && showPollForm && (
+            <form
+              onSubmit={handleCreatePoll}
+              className="p-4 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2.5"
+            >
+              <input
+                type="text"
+                required
+                minLength={5}
+                maxLength={200}
+                value={pollQuestion}
+                onChange={(e) => setPollQuestion(e.target.value)}
+                placeholder="Pertanyaan jajak pendapat..."
+                className="w-full px-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+              />
+              <input
+                type="text"
+                maxLength={400}
+                value={pollDesc}
+                onChange={(e) => setPollDesc(e.target.value)}
+                placeholder="Latar belakang / keterangan (opsional)..."
+                className="w-full px-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+              />
+              <textarea
+                rows={3}
+                required
+                value={pollOptionsText}
+                onChange={(e) => setPollOptionsText(e.target.value)}
+                placeholder="Tulis pilihan voting (1 pilihan per baris)"
+                className="w-full px-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+              />
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={pollDeadline}
+                  onChange={(e) => setPollDeadline(e.target.value)}
+                  placeholder="Batas waktu"
+                  className="flex-1 px-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                />
+                <button
+                  type="submit"
+                  className="px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800"
+                >
+                  Terbitkan
+                </button>
+              </div>
+            </form>
+          )}
+
+          <div className="space-y-5">
+            {polls.map((poll) => {
+              const chosenOption = userVotes[poll.id];
+              const total = poll.totalVotes || 0;
+              return (
+                <div
+                  key={poll.id}
+                  className="p-4 rounded-lg border border-slate-200 dark:border-slate-800 space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        {poll.question}
+                      </h3>
+                      {poll.description && (
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                          {poll.description}
+                        </p>
+                      )}
+                    </div>
+                    <Vote className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
+                  </div>
+
+                  <div className="space-y-2">
+                    {poll.options.map((opt) => {
+                      const count = poll.optionCounts?.[opt.id] || 0;
+                      const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+                      const isChosen = chosenOption === opt.id;
+                      const canVote = poll.status === 'aktif' && !chosenOption;
+
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          disabled={!canVote}
+                          onClick={() => {
+                            if (!isSignedIn) {
+                              onRequireLogin();
+                              return;
+                            }
+                            if (canVote) onCastVote(poll, opt.id);
+                          }}
+                          className={`w-full text-left p-2.5 rounded-lg border transition-colors ${
+                            isChosen
+                              ? 'border-emerald-600 bg-emerald-50/70 dark:bg-emerald-950/30'
+                              : canVote
+                                ? 'border-slate-200 dark:border-slate-800 hover:border-emerald-600/60'
+                                : 'border-slate-200 dark:border-slate-800 opacity-90'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="font-medium text-slate-900 dark:text-slate-100 inline-flex items-center gap-1.5">
+                              {isChosen && <Check className="w-3.5 h-3.5 text-emerald-600" />}
+                              {opt.label}
+                            </span>
+                            <span className="font-mono-num text-slate-600 dark:text-slate-300">
+                              {pct}% ({count})
+                            </span>
+                          </div>
+                          <div className="mt-1.5 h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                            <div
+                              className="h-full bg-emerald-600 transition-all duration-300"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 pt-1">
+                    <span className="font-mono-num">
+                      {total} suara · {poll.status === 'aktif' ? `Batas: ${poll.deadline || '-'}` : 'Voting Ditutup'}
+                    </span>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onTogglePollStatus(poll.id, poll.status === 'aktif' ? 'ditutup' : 'aktif')
+                        }
+                        className="text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline"
+                      >
+                        {poll.status === 'aktif' ? 'Tutup Voting' : 'Buka Lagi'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+};

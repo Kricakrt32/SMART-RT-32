@@ -1,0 +1,766 @@
+import React, { useState } from 'react';
+import {
+  BellRing,
+  Calendar,
+  MapPin,
+  MessageCircle,
+  Phone,
+  Plus,
+  Send,
+  ShieldAlert,
+  Wallet,
+} from 'lucide-react';
+import type {
+  ActivityCategory,
+  ActivityEvent,
+  Announcement,
+  AnnouncementPriority,
+  ContactCategory,
+  EmergencyContact,
+  NavTab,
+  PanicAlert,
+} from '../types';
+import { buildWhatsAppLink, formatDateTimeID, formatRupiah } from '../utils/format';
+
+interface HomeViewProps {
+  isAdmin: boolean;
+  isSignedIn: boolean;
+  netCashBalance: number;
+  announcements: Announcement[];
+  activities: ActivityEvent[];
+  contacts: EmergencyContact[];
+  activePanicAlerts: PanicAlert[];
+  onNavigate: (tab: NavTab) => void;
+  onOpenPanic: () => void;
+  onCreateAnnouncement: (data: {
+    title: string;
+    content: string;
+    priority: AnnouncementPriority;
+    dispatchWhatsApp: boolean;
+  }) => Promise<void>;
+  onCreateActivity: (data: {
+    title: string;
+    description: string;
+    location: string;
+    eventDate: string;
+    eventTime: string;
+    category: ActivityCategory;
+  }) => Promise<void>;
+  onCreateContact: (data: {
+    name: string;
+    role: string;
+    category: ContactCategory;
+    phone: string;
+    whatsapp: string;
+    availableHours: string;
+  }) => Promise<void>;
+  onResolvePanic: (alertId: string, nextStatus: 'ditangani' | 'selesai') => Promise<void>;
+  onSeedInitialData?: () => Promise<void>;
+  needsSeeding: boolean;
+}
+
+const PRIORITY_LABEL: Record<AnnouncementPriority, string> = {
+  penting: 'Penting · Prioritas Tinggi',
+  kegiatan: 'Info Kegiatan',
+  umum: 'Pengumuman Umum',
+};
+
+const CONTACT_CAT_LABEL: Record<ContactCategory, string> = {
+  pengurus_rt: 'Pengurus RT',
+  keamanan: 'Keamanan & Ronda',
+  medis: 'Layanan Medis',
+  darurat_kota: 'Darurat Kota',
+};
+
+export const HomeView: React.FC<HomeViewProps> = ({
+  isAdmin,
+  netCashBalance,
+  announcements,
+  activities,
+  contacts,
+  activePanicAlerts,
+  onNavigate,
+  onOpenPanic,
+  onCreateAnnouncement,
+  onCreateActivity,
+  onCreateContact,
+  onResolvePanic,
+  onSeedInitialData,
+  needsSeeding,
+}) => {
+  const [showAnnForm, setShowAnnForm] = useState(false);
+  const [annTitle, setAnnTitle] = useState('');
+  const [annContent, setAnnContent] = useState('');
+  const [annPriority, setAnnPriority] = useState<AnnouncementPriority>('penting');
+  const [annWa, setAnnWa] = useState(true);
+  const [busyAnn, setBusyAnn] = useState(false);
+
+  const [showActForm, setShowActForm] = useState(false);
+  const [actTitle, setActTitle] = useState('');
+  const [actDesc, setActDesc] = useState('');
+  const [actLoc, setActLoc] = useState('');
+  const [actDate, setActDate] = useState('');
+  const [actTime, setActTime] = useState('');
+  const [actCat, setActCat] = useState<ActivityCategory>('kerja_bakti');
+
+  const [showCntForm, setShowCntForm] = useState(false);
+  const [cntName, setCntName] = useState('');
+  const [cntRole, setCntRole] = useState('');
+  const [cntCat, setCntCat] = useState<ContactCategory>('pengurus_rt');
+  const [cntPhone, setCntPhone] = useState('');
+  const [cntWa, setCntWa] = useState('');
+  const [cntHours, setCntHours] = useState('24 Jam Siaga');
+
+  const [contactFilter, setContactFilter] = useState<'all' | ContactCategory>('all');
+  const [heroImgError, setHeroImgError] = useState(false);
+
+  const filteredContacts = contacts.filter(
+    (c) => contactFilter === 'all' || c.category === contactFilter,
+  );
+
+  const handleAnnSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusyAnn(true);
+    try {
+      await onCreateAnnouncement({
+        title: annTitle,
+        content: annContent,
+        priority: annPriority,
+        dispatchWhatsApp: annWa,
+      });
+      setAnnTitle('');
+      setAnnContent('');
+      setShowAnnForm(false);
+    } finally {
+      setBusyAnn(false);
+    }
+  };
+
+  const handleActSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await onCreateActivity({
+      title: actTitle,
+      description: actDesc,
+      location: actLoc,
+      eventDate: actDate,
+      eventTime: actTime,
+      category: actCat,
+    });
+    setActTitle('');
+    setActDesc('');
+    setActLoc('');
+    setActDate('');
+    setActTime('');
+    setShowActForm(false);
+  };
+
+  const handleCntSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await onCreateContact({
+      name: cntName,
+      role: cntRole,
+      category: cntCat,
+      phone: cntPhone,
+      whatsapp: cntWa,
+      availableHours: cntHours,
+    });
+    setCntName('');
+    setCntRole('');
+    setCntPhone('');
+    setCntWa('');
+    setShowCntForm(false);
+  };
+
+  return (
+    <div className="space-y-8">
+      {/* Active Panic Banner for Admins */}
+      {isAdmin && activePanicAlerts.length > 0 && (
+        <section className="p-4 sm:p-5 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-300 dark:border-red-900 space-y-3">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2.5 text-red-700 dark:text-red-300">
+              <ShieldAlert className="w-5 h-5 shrink-0" />
+              <h2 className="text-sm font-bold">
+                Peringatan Darurat Aktif ({activePanicAlerts.length})
+              </h2>
+            </div>
+          </div>
+          <div className="divide-y divide-red-200 dark:divide-red-900/60">
+            {activePanicAlerts.map((alert) => (
+              <div key={alert.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-semibold text-red-900 dark:text-red-100">
+                    {alert.emergencyType.toUpperCase()} — {alert.reporterName} ({alert.houseBlock})
+                  </div>
+                  <div className="text-xs text-red-700 dark:text-red-300 mt-0.5">
+                    {alert.message || 'Membutuhkan bantuan darurat segera'} · {formatDateTimeID(alert.createdAt)}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {alert.status === 'aktif' && (
+                    <button
+                      type="button"
+                      onClick={() => onResolvePanic(alert.id, 'ditangani')}
+                      className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 transition-colors"
+                    >
+                      Tandai Ditangani
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onResolvePanic(alert.id, 'selesai')}
+                    className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 transition-colors"
+                  >
+                    Selesai
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Hero Split */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 sm:p-8 flex flex-col justify-between gap-6">
+          <div className="space-y-4">
+            <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+              Portal Resmi Lingkungan · Rukun Tetangga 32
+            </p>
+            <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 dark:text-slate-100 text-balance leading-tight">
+              Layanan Warga, Kas Transparan, dan Keamanan Terpadu RT 32
+            </h1>
+            <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-2xl">
+              Bayar iuran secara digital, pantau laporan keuangan bulanan secara real-time, laporkan keluhan lingkungan dengan notifikasi WhatsApp, hingga ikuti musyawarah warga dalam satu portal terintegrasi.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => onNavigate('keuangan')}
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Wallet className="w-4 h-4" />
+              Bayar Iuran Online
+            </button>
+            <button
+              type="button"
+              onClick={onOpenPanic}
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-lg bg-red-600 text-white hover:bg-red-700 transition-colors whitespace-nowrap shrink-0"
+            >
+              <ShieldAlert className="w-4 h-4" />
+              Tombol Panik Darurat
+            </button>
+            {isAdmin && needsSeeding && onSeedInitialData && (
+              <button
+                type="button"
+                onClick={onSeedInitialData}
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+              >
+                Inisialisasi Data RT 32
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="lg:col-span-5 relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 min-h-[240px] lg:min-h-full bg-slate-200 dark:bg-slate-800">
+          {!heroImgError ? (
+            <img
+              src="/src/assets/images/hero_rt32_community_1796786241082.jpg"
+              alt="Balai Warga dan lingkungan hijau RT 32"
+              referrerPolicy="no-referrer"
+              onError={() => setHeroImgError(true)}
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center p-6 bg-gradient-to-br from-emerald-900 to-slate-900 text-white">
+              <span className="text-lg font-semibold">Balai Warga RT 32</span>
+            </div>
+          )}
+          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/25 to-transparent flex items-end p-5">
+            <div className="text-white space-y-1">
+              <div className="text-xs text-emerald-300 font-medium">Balai Warga & Lingkungan RT 32</div>
+              <div className="text-sm font-semibold">
+                Sistem informasi terpadu & pencadangan cloud otomatis
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 4-Column KPI Strip */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
+          <div className="text-xs text-slate-500 dark:text-slate-400">Saldo Kas RT Real-Time</div>
+          <div className="mt-1.5 text-2xl font-bold text-slate-900 dark:text-slate-100 font-mono-num">
+            {formatRupiah(netCashBalance)}
+          </div>
+          <div className="mt-1 text-xs text-emerald-700 dark:text-emerald-400">
+            Laporan transparan terbuka
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
+          <div className="text-xs text-slate-500 dark:text-slate-400">Pengumuman Pengurus</div>
+          <div className="mt-1.5 text-2xl font-bold text-slate-900 dark:text-slate-100 font-mono-num">
+            {announcements.length}
+          </div>
+          <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            Siaran WhatsApp & Push Instan
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
+          <div className="text-xs text-slate-500 dark:text-slate-400">Agenda Kegiatan Warga</div>
+          <div className="mt-1.5 text-2xl font-bold text-slate-900 dark:text-slate-100 font-mono-num">
+            {activities.length}
+          </div>
+          <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            Kerja bakti & agenda rutin
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
+          <div className="text-xs text-slate-500 dark:text-slate-400">Kontak Darurat Terdaftar</div>
+          <div className="mt-1.5 text-2xl font-bold text-slate-900 dark:text-slate-100 font-mono-num">
+            {contacts.length}
+          </div>
+          <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            Siaga 24 jam · Pengurus & Medis
+          </div>
+        </div>
+      </section>
+
+      {/* Pengumuman Penting & Informasi Kegiatan */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Pengumuman */}
+        <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+                Pengumuman Penting Pengurus RT
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Terhubung dengan notifikasi push instan dan broadcast WhatsApp warga
+              </p>
+            </div>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setShowAnnForm((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Buat Pengumuman
+              </button>
+            )}
+          </div>
+
+          {isAdmin && showAnnForm && (
+            <form
+              onSubmit={handleAnnSubmit}
+              className="p-4 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3"
+            >
+              <input
+                type="text"
+                required
+                minLength={3}
+                maxLength={140}
+                value={annTitle}
+                onChange={(e) => setAnnTitle(e.target.value)}
+                placeholder="Judul pengumuman..."
+                className="w-full px-3 py-2 text-sm rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100"
+              />
+              <textarea
+                rows={3}
+                required
+                minLength={5}
+                maxLength={2000}
+                value={annContent}
+                onChange={(e) => setAnnContent(e.target.value)}
+                placeholder="Isi pengumuman lengkap untuk seluruh warga RT 32..."
+                className="w-full px-3 py-2 text-sm rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <select
+                    value={annPriority}
+                    onChange={(e) => setAnnPriority(e.target.value as AnnouncementPriority)}
+                    className="px-3 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200"
+                  >
+                    <option value="penting">Penting (Push Instan)</option>
+                    <option value="kegiatan">Info Kegiatan</option>
+                    <option value="umum">Umum</option>
+                  </select>
+                  <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={annWa}
+                      onChange={(e) => setAnnWa(e.target.checked)}
+                      className="rounded border-slate-300 text-emerald-700"
+                    />
+                    Siapkan siaran WhatsApp
+                  </label>
+                </div>
+                <button
+                  type="submit"
+                  disabled={busyAnn}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-60"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  {busyAnn ? 'Menerbitkan...' : 'Terbitkan'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          <div className="divide-y divide-slate-200 dark:divide-slate-800">
+            {announcements.length === 0 ? (
+              <p className="py-6 text-sm text-slate-500 dark:text-slate-400">
+                Belum ada pengumuman diterbitkan.
+              </p>
+            ) : (
+              announcements.map((ann) => (
+                <article key={ann.id} className="py-4 first:pt-0 last:pb-0 space-y-2">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                    <span
+                      className={
+                        ann.priority === 'penting'
+                          ? 'text-red-600 dark:text-red-400 font-semibold'
+                          : 'text-emerald-700 dark:text-emerald-400 font-medium'
+                      }
+                    >
+                      {PRIORITY_LABEL[ann.priority]}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>{ann.authorName}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono-num">{formatDateTimeID(ann.createdAt)}</span>
+                  </div>
+                  <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                    {ann.title}
+                  </h3>
+                  <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                    {ann.content}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-4 pt-1 text-xs">
+                    {ann.pushDispatched && (
+                      <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400">
+                        <BellRing className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                        Notifikasi Push Aktif
+                      </span>
+                    )}
+                    <a
+                      href={buildWhatsAppLink('', `*PENGUMUMAN RT 32*\n${ann.title}\n\n${ann.content}`)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 hover:underline font-medium"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      Bagikan ke WhatsApp
+                    </a>
+                  </div>
+                </article>
+              ))
+            )}
+          </div>
+        </div>
+
+        {/* Informasi Kegiatan Warga */}
+        <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+                Informasi Kegiatan Warga
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Agenda kerja bakti, rapat warga, dan kegiatan sosial
+              </p>
+            </div>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setShowActForm((v) => !v)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Agenda
+              </button>
+            )}
+          </div>
+
+          {isAdmin && showActForm && (
+            <form
+              onSubmit={handleActSubmit}
+              className="p-4 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2.5"
+            >
+              <input
+                type="text"
+                required
+                minLength={3}
+                maxLength={120}
+                value={actTitle}
+                onChange={(e) => setActTitle(e.target.value)}
+                placeholder="Nama kegiatan..."
+                className="w-full px-3 py-2 text-sm rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  required
+                  value={actDate}
+                  onChange={(e) => setActDate(e.target.value)}
+                  placeholder="Tanggal (Minggu, 21 Des)"
+                  className="px-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                />
+                <input
+                  type="text"
+                  required
+                  value={actTime}
+                  onChange={(e) => setActTime(e.target.value)}
+                  placeholder="Waktu (07.00 WIB)"
+                  className="px-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  required
+                  value={actLoc}
+                  onChange={(e) => setActLoc(e.target.value)}
+                  placeholder="Lokasi kegiatan..."
+                  className="px-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                />
+                <select
+                  value={actCat}
+                  onChange={(e) => setActCat(e.target.value as ActivityCategory)}
+                  className="px-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                >
+                  <option value="kerja_bakti">Kerja Bakti</option>
+                  <option value="rapat_warga">Rapat Warga</option>
+                  <option value="sosial">Sosial</option>
+                  <option value="keamanan">Keamanan</option>
+                  <option value="olahraga">Olahraga</option>
+                </select>
+              </div>
+              <textarea
+                rows={2}
+                required
+                value={actDesc}
+                onChange={(e) => setActDesc(e.target.value)}
+                placeholder="Deskripsi singkat kegiatan..."
+                className="w-full px-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+              />
+              <button
+                type="submit"
+                className="w-full py-2 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800"
+              >
+                Simpan Kegiatan
+              </button>
+            </form>
+          )}
+
+          <div className="space-y-4">
+            {activities.map((act, index) => {
+              const imgPath =
+                index % 2 === 0
+                  ? '/src/assets/images/activity_gotong_royong_1796786240650.jpg'
+                  : '/src/assets/images/activity_pos_kamling_1796786242225.jpg';
+              return (
+                <div
+                  key={act.id}
+                  className="border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden"
+                >
+                  <div className="h-36 bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                    <img
+                      src={imgPath}
+                      alt={act.title}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="p-4 space-y-2">
+                    <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                      <Calendar className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <span>{act.eventDate}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono-num">{act.eventTime}</span>
+                    </div>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      {act.title}
+                    </h3>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                      {act.description}
+                    </p>
+                    <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 pt-1">
+                      <MapPin className="w-3.5 h-3.5 shrink-0" />
+                      <span>{act.location}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* Direktori Kontak Darurat */}
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+              Direktori Kontak Darurat & Pengurus RT 32
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Hubungi langsung via telepon atau WhatsApp kapan saja
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 overflow-x-auto">
+              {(
+                [
+                  ['all', 'Semua'],
+                  ['pengurus_rt', 'Pengurus'],
+                  ['keamanan', 'Keamanan'],
+                  ['medis', 'Medis'],
+                  ['darurat_kota', 'Darurat Kota'],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setContactFilter(key)}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                    contactFilter === key
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setShowCntForm((v) => !v)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Kontak
+              </button>
+            )}
+          </div>
+        </div>
+
+        {isAdmin && showCntForm && (
+          <form
+            onSubmit={handleCntSubmit}
+            className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+          >
+            <input
+              type="text"
+              required
+              value={cntName}
+              onChange={(e) => setCntName(e.target.value)}
+              placeholder="Nama kontak / instansi"
+              className="px-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+            />
+            <input
+              type="text"
+              required
+              value={cntRole}
+              onChange={(e) => setCntRole(e.target.value)}
+              placeholder="Jabatan / peran"
+              className="px-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+            />
+            <select
+              value={cntCat}
+              onChange={(e) => setCntCat(e.target.value as ContactCategory)}
+              className="px-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+            >
+              <option value="pengurus_rt">Pengurus RT</option>
+              <option value="keamanan">Keamanan</option>
+              <option value="medis">Medis</option>
+              <option value="darurat_kota">Darurat Kota</option>
+            </select>
+            <input
+              type="tel"
+              required
+              value={cntPhone}
+              onChange={(e) => setCntPhone(e.target.value)}
+              placeholder="No. Telepon"
+              className="px-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+            />
+            <input
+              type="tel"
+              value={cntWa}
+              onChange={(e) => setCntWa(e.target.value)}
+              placeholder="No. WhatsApp (opsional)"
+              className="px-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+            />
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={cntHours}
+                onChange={(e) => setCntHours(e.target.value)}
+                placeholder="Jam siaga"
+                className="flex-1 px-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+              />
+              <button
+                type="submit"
+                className="px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 shrink-0"
+              >
+                Simpan
+              </button>
+            </div>
+          </form>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          {filteredContacts.map((c) => (
+            <div
+              key={c.id}
+              className="p-4 rounded-lg border border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-3"
+            >
+              <div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">
+                  {CONTACT_CAT_LABEL[c.category]} · {c.availableHours || 'Siaga'}
+                </div>
+                <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 mt-1">
+                  {c.name}
+                </div>
+                <div className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                  {c.role}
+                </div>
+                <div className="text-sm font-mono-num font-semibold text-slate-900 dark:text-slate-100 mt-2">
+                  {c.phone}
+                </div>
+              </div>
+              <div className="flex items-center gap-2 pt-1">
+                <a
+                  href={`tel:${c.phone}`}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                >
+                  <Phone className="w-3.5 h-3.5" />
+                  Telepon
+                </a>
+                {c.whatsapp && (
+                  <a
+                    href={buildWhatsAppLink(c.whatsapp, `Halo ${c.name}, saya warga RT 32 ingin berkoordinasi.`)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 transition-colors"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    WhatsApp
+                  </a>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+};

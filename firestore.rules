@@ -1,0 +1,658 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Connectivity test path
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // =========================================================================
+    // Global Helpers
+    // =========================================================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerified() && request.auth.token.email == 'kricakrt32@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (
+        isVerified() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isMonth(val) {
+      return val is string && val.size() == 7 && val.matches('^\\d{4}-\\d{2}$');
+    }
+
+    // =========================================================================
+    // Validation Blueprints (Anti-Update-Gap)
+    // =========================================================================
+    function isValidUserPublic(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'houseBlock', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'houseBlock', 'role', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && isStr(data.displayName, 1, 80)
+        && isStr(data.houseBlock, 1, 32)
+        && data.role in ['warga', 'pengurus']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data) {
+      return data.keys().hasAll(['uid', 'email', 'whatsappNumber', 'fullAddress', 'familyCount', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'whatsappNumber', 'fullAddress', 'familyCount', 'updatedAt'])
+        && isValidId(data.uid)
+        && isStr(data.email, 0, 160)
+        && isStr(data.whatsappNumber, 0, 24)
+        && isStr(data.fullAddress, 0, 200)
+        && data.familyCount is number && data.familyCount >= 1 && data.familyCount <= 30
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminMarker(data) {
+      return data.keys().hasAll(['uid', 'roleLabel', 'assignedAt'])
+        && data.keys().hasOnly(['uid', 'roleLabel', 'assignedAt'])
+        && isValidId(data.uid)
+        && isStr(data.roleLabel, 1, 60)
+        && data.assignedAt is timestamp;
+    }
+
+    function isValidDuesPayment(data) {
+      return data.keys().hasAll(['uid', 'residentName', 'houseBlock', 'month', 'category', 'amount', 'method', 'status', 'referenceCode', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'residentName', 'houseBlock', 'month', 'category', 'amount', 'method', 'status', 'referenceCode', 'note', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && isStr(data.residentName, 1, 80)
+        && isStr(data.houseBlock, 1, 32)
+        && isMonth(data.month)
+        && data.category in ['keamanan', 'kebersihan', 'kas_sosial', 'paket_lengkap']
+        && data.amount is number && data.amount > 0 && data.amount <= 50000000
+        && data.method in ['QRIS', 'VA BRI', 'VA BCA', 'GoPay', 'OVO', 'Transfer Bank']
+        && data.status in ['pending', 'verified', 'rejected']
+        && isStr(data.referenceCode, 4, 40)
+        && (!('note' in data) || isStr(data.note, 0, 240))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCashTransaction(data) {
+      return data.keys().hasAll(['visibility', 'type', 'category', 'title', 'amount', 'month', 'recordedByUid', 'recordedByName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['visibility', 'type', 'category', 'title', 'description', 'amount', 'month', 'recordedByUid', 'recordedByName', 'createdAt', 'updatedAt'])
+        && data.visibility == 'rt32_public'
+        && data.type in ['income', 'expense']
+        && data.category in ['iuran_warga', 'sumbangan', 'keamanan', 'kebersihan', 'sosial', 'fasilitas', 'kegiatan']
+        && isStr(data.title, 2, 120)
+        && (!('description' in data) || isStr(data.description, 0, 400))
+        && data.amount is number && data.amount > 0 && data.amount <= 500000000
+        && isMonth(data.month)
+        && isValidId(data.recordedByUid)
+        && isStr(data.recordedByName, 1, 80)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnnouncement(data) {
+      return data.keys().hasAll(['visibility', 'title', 'content', 'priority', 'whatsappDispatched', 'pushDispatched', 'authorUid', 'authorName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['visibility', 'title', 'content', 'priority', 'whatsappDispatched', 'pushDispatched', 'authorUid', 'authorName', 'createdAt', 'updatedAt'])
+        && data.visibility == 'rt32_public'
+        && isStr(data.title, 3, 140)
+        && isStr(data.content, 5, 2000)
+        && data.priority in ['penting', 'umum', 'kegiatan']
+        && data.whatsappDispatched is bool
+        && data.pushDispatched is bool
+        && isValidId(data.authorUid)
+        && isStr(data.authorName, 1, 80)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidActivityEvent(data) {
+      return data.keys().hasAll(['visibility', 'title', 'description', 'location', 'eventDate', 'eventTime', 'category', 'organizerUid', 'organizerName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['visibility', 'title', 'description', 'location', 'eventDate', 'eventTime', 'category', 'organizerUid', 'organizerName', 'createdAt', 'updatedAt'])
+        && data.visibility == 'rt32_public'
+        && isStr(data.title, 3, 120)
+        && isStr(data.description, 5, 1000)
+        && isStr(data.location, 2, 120)
+        && isStr(data.eventDate, 4, 40)
+        && isStr(data.eventTime, 2, 40)
+        && data.category in ['kerja_bakti', 'rapat_warga', 'sosial', 'keamanan', 'olahraga']
+        && isValidId(data.organizerUid)
+        && isStr(data.organizerName, 1, 80)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEmergencyContact(data) {
+      return data.keys().hasAll(['visibility', 'name', 'role', 'category', 'phone', 'createdAt'])
+        && data.keys().hasOnly(['visibility', 'name', 'role', 'category', 'phone', 'whatsapp', 'availableHours', 'createdAt'])
+        && data.visibility == 'rt32_public'
+        && isStr(data.name, 2, 80)
+        && isStr(data.role, 2, 80)
+        && data.category in ['pengurus_rt', 'keamanan', 'medis', 'darurat_kota']
+        && isStr(data.phone, 3, 24)
+        && (!('whatsapp' in data) || isStr(data.whatsapp, 0, 24))
+        && (!('availableHours' in data) || isStr(data.availableHours, 0, 60))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidComplaint(data) {
+      return data.keys().hasAll(['reporterUid', 'reporterName', 'houseBlock', 'title', 'description', 'category', 'location', 'status', 'isPublic', 'whatsappSent', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['reporterUid', 'reporterName', 'houseBlock', 'title', 'description', 'category', 'location', 'status', 'isPublic', 'whatsappSent', 'adminResponse', 'createdAt', 'updatedAt'])
+        && isValidId(data.reporterUid)
+        && isStr(data.reporterName, 1, 80)
+        && isStr(data.houseBlock, 1, 32)
+        && isStr(data.title, 3, 140)
+        && isStr(data.description, 5, 1500)
+        && data.category in ['infrastruktur', 'kebersihan', 'keamanan', 'sosial', 'lainnya']
+        && isStr(data.location, 2, 120)
+        && data.status in ['baru', 'diproses', 'selesai']
+        && data.isPublic is bool
+        && data.whatsappSent is bool
+        && (!('adminResponse' in data) || isStr(data.adminResponse, 0, 600))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPanicAlert(data) {
+      return data.keys().hasAll(['reporterUid', 'reporterName', 'houseBlock', 'emergencyType', 'status', 'whatsappDispatched', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['reporterUid', 'reporterName', 'houseBlock', 'emergencyType', 'message', 'status', 'whatsappDispatched', 'handledByName', 'createdAt', 'updatedAt'])
+        && isValidId(data.reporterUid)
+        && isStr(data.reporterName, 1, 80)
+        && isStr(data.houseBlock, 1, 32)
+        && data.emergencyType in ['kebakaran', 'medis', 'keamanan', 'bencana', 'darurat_umum']
+        && (!('message' in data) || isStr(data.message, 0, 400))
+        && data.status in ['aktif', 'ditangani', 'selesai']
+        && data.whatsappDispatched is bool
+        && (!('handledByName' in data) || isStr(data.handledByName, 0, 80))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidForumPost(data) {
+      return data.keys().hasAll(['visibility', 'authorUid', 'authorName', 'authorRole', 'category', 'title', 'content', 'replyCount', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['visibility', 'authorUid', 'authorName', 'authorRole', 'category', 'title', 'content', 'replyCount', 'status', 'createdAt', 'updatedAt'])
+        && data.visibility == 'rt32_public'
+        && isValidId(data.authorUid)
+        && isStr(data.authorName, 1, 80)
+        && data.authorRole in ['warga', 'pengurus']
+        && data.category in ['tanya_pengurus', 'usulan', 'diskusi_umum', 'keamanan']
+        && isStr(data.title, 3, 160)
+        && isStr(data.content, 5, 2000)
+        && data.replyCount is number && data.replyCount >= 0 && data.replyCount <= 10000
+        && data.status in ['terbuka', 'terjawab', 'ditutup']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidForumReply(data) {
+      return data.keys().hasAll(['visibility', 'postId', 'authorUid', 'authorName', 'authorRole', 'content', 'createdAt'])
+        && data.keys().hasOnly(['visibility', 'postId', 'authorUid', 'authorName', 'authorRole', 'content', 'createdAt'])
+        && data.visibility == 'rt32_public'
+        && isValidId(data.postId)
+        && isValidId(data.authorUid)
+        && isStr(data.authorName, 1, 80)
+        && data.authorRole in ['warga', 'pengurus']
+        && isStr(data.content, 2, 1200)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPoll(data) {
+      return data.keys().hasAll(['visibility', 'question', 'options', 'optionCounts', 'totalVotes', 'status', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['visibility', 'question', 'description', 'options', 'optionCounts', 'totalVotes', 'status', 'deadline', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt'])
+        && data.visibility == 'rt32_public'
+        && isStr(data.question, 5, 200)
+        && (!('description' in data) || isStr(data.description, 0, 600))
+        && data.options is list && data.options.size() >= 2 && data.options.size() <= 8
+        && data.options[0] is map
+        && data.optionCounts is map && data.optionCounts.size() >= 2 && data.optionCounts.size() <= 8
+        && data.totalVotes is number && data.totalVotes >= 0 && data.totalVotes <= 100000
+        && data.status in ['aktif', 'ditutup']
+        && (!('deadline' in data) || isStr(data.deadline, 0, 40))
+        && isValidId(data.createdByUid)
+        && isStr(data.createdByName, 1, 80)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPollVote(data) {
+      return data.keys().hasAll(['voterUid', 'optionId', 'createdAt'])
+        && data.keys().hasOnly(['voterUid', 'optionId', 'createdAt'])
+        && isValidId(data.voterUid)
+        && isStr(data.optionId, 1, 64)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidGuestbookEntry(data) {
+      return data.keys().hasAll(['recordedByUid', 'visitorName', 'originOrIdentity', 'hostName', 'hostBlock', 'purpose', 'status', 'checkInAt', 'updatedAt'])
+        && data.keys().hasOnly(['recordedByUid', 'visitorName', 'originOrIdentity', 'hostName', 'hostBlock', 'purpose', 'vehiclePlate', 'status', 'checkInAt', 'checkOutAt', 'updatedAt'])
+        && isValidId(data.recordedByUid)
+        && isStr(data.visitorName, 2, 100)
+        && isStr(data.originOrIdentity, 2, 120)
+        && isStr(data.hostName, 2, 80)
+        && isStr(data.hostBlock, 1, 32)
+        && isStr(data.purpose, 2, 200)
+        && (!('vehiclePlate' in data) || isStr(data.vehiclePlate, 0, 20))
+        && data.status in ['berkunjung', 'selesai']
+        && data.checkInAt is timestamp
+        && (!('checkOutAt' in data) || data.checkOutAt is timestamp)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll(['visibility', 'actorUid', 'actorName', 'module', 'action', 'createdAt'])
+        && data.keys().hasOnly(['visibility', 'actorUid', 'actorName', 'module', 'action', 'detail', 'createdAt'])
+        && data.visibility in ['rt32_public', 'admin_only']
+        && isValidId(data.actorUid)
+        && isStr(data.actorName, 1, 80)
+        && data.module in ['iuran', 'kas', 'pengumuman', 'pengaduan', 'panik', 'forum', 'voting', 'buku_tamu', 'backup']
+        && isStr(data.action, 2, 160)
+        && (!('detail' in data) || isStr(data.detail, 0, 300))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCloudBackup(data) {
+      return data.keys().hasAll(['createdByUid', 'createdByName', 'triggerMode', 'recordCounts', 'checksum', 'status', 'createdAt'])
+        && data.keys().hasOnly(['createdByUid', 'createdByName', 'triggerMode', 'recordCounts', 'checksum', 'status', 'createdAt'])
+        && isValidId(data.createdByUid)
+        && isStr(data.createdByName, 1, 80)
+        && data.triggerMode in ['otomatis', 'manual']
+        && data.recordCounts is map && data.recordCounts.size() <= 20
+        && isStr(data.checksum, 6, 64)
+        && data.status in ['tersimpan', 'terverifikasi']
+        && data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Match Blocks
+    // =========================================================================
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isVerified() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isValidId(userId)
+        && isVerified()
+        && isValidUserPublic(incoming())
+        && incoming().uid == userId
+        && ((isOwner(userId) && (incoming().role == 'warga' || isBootstrapAdmin())) || isAdmin())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerified()
+        && isValidUserPublic(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(userId) && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'houseBlock', 'updatedAt']))
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if isVerified() && (resource.data.uid == request.auth.uid || isAdmin());
+        allow create: if isValidId(userId)
+          && docId == 'info'
+          && (isOwner(userId) || isAdmin())
+          && isValidUserPrivate(incoming())
+          && incoming().uid == userId
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && docId == 'info'
+          && (isOwner(userId) || isAdmin())
+          && isValidUserPrivate(incoming())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'whatsappNumber', 'fullAddress', 'familyCount', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(docId) && isAdmin();
+      }
+    }
+
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isAdmin()
+        && isValidAdminMarker(incoming())
+        && incoming().uid == userId
+        && incoming().assignedAt == request.time;
+      allow update: if isValidId(userId)
+        && isAdmin()
+        && isValidAdminMarker(incoming())
+        && incoming().uid == existing().uid
+        && incoming().assignedAt == existing().assignedAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['roleLabel']);
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /dues_payments/{paymentId} {
+      allow get: if isValidId(paymentId) && isVerified() && (existing().uid == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isValidId(paymentId)
+        && isVerified()
+        && isValidDuesPayment(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(paymentId)
+        && isVerified()
+        && isValidDuesPayment(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().uid == request.auth.uid
+            && existing().status == 'pending'
+            && incoming().status == 'pending'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['method', 'note', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(paymentId) && isAdmin();
+    }
+
+    match /cash_transactions/{txId} {
+      allow get: if isValidId(txId) && existing().visibility == 'rt32_public';
+      allow list: if resource.data.visibility == 'rt32_public';
+      allow create: if isValidId(txId)
+        && isAdmin()
+        && isValidCashTransaction(incoming())
+        && incoming().recordedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(txId)
+        && isAdmin()
+        && isValidCashTransaction(incoming())
+        && incoming().recordedByUid == existing().recordedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['type', 'category', 'title', 'description', 'amount', 'month', 'updatedAt']);
+      allow delete: if isValidId(txId) && isAdmin();
+    }
+
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId) && existing().visibility == 'rt32_public';
+      allow list: if resource.data.visibility == 'rt32_public';
+      allow create: if isValidId(announcementId)
+        && isAdmin()
+        && isValidAnnouncement(incoming())
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(announcementId)
+        && isAdmin()
+        && isValidAnnouncement(incoming())
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'priority', 'whatsappDispatched', 'pushDispatched', 'updatedAt']);
+      allow delete: if isValidId(announcementId) && isAdmin();
+    }
+
+    match /activities/{activityId} {
+      allow get: if isValidId(activityId) && existing().visibility == 'rt32_public';
+      allow list: if resource.data.visibility == 'rt32_public';
+      allow create: if isValidId(activityId)
+        && isAdmin()
+        && isValidActivityEvent(incoming())
+        && incoming().organizerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(activityId)
+        && isAdmin()
+        && isValidActivityEvent(incoming())
+        && incoming().organizerUid == existing().organizerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'location', 'eventDate', 'eventTime', 'category', 'updatedAt']);
+      allow delete: if isValidId(activityId) && isAdmin();
+    }
+
+    match /emergency_contacts/{contactId} {
+      allow get: if isValidId(contactId) && existing().visibility == 'rt32_public';
+      allow list: if resource.data.visibility == 'rt32_public';
+      allow create: if isValidId(contactId)
+        && isAdmin()
+        && isValidEmergencyContact(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(contactId)
+        && isAdmin()
+        && isValidEmergencyContact(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'category', 'phone', 'whatsapp', 'availableHours']);
+      allow delete: if isValidId(contactId) && isAdmin();
+    }
+
+    match /complaints/{complaintId} {
+      allow get: if isValidId(complaintId) && isVerified() && (existing().reporterUid == request.auth.uid || existing().isPublic == true || isAdmin());
+      allow list: if isVerified() && (resource.data.reporterUid == request.auth.uid || resource.data.isPublic == true || isAdmin());
+      allow create: if isValidId(complaintId)
+        && isVerified()
+        && isValidComplaint(incoming())
+        && incoming().reporterUid == request.auth.uid
+        && incoming().status == 'baru'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(complaintId)
+        && isVerified()
+        && isValidComplaint(incoming())
+        && incoming().reporterUid == existing().reporterUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().reporterUid == request.auth.uid
+            && existing().status == 'baru'
+            && incoming().status == 'baru'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'location', 'isPublic', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(complaintId) && isAdmin();
+    }
+
+    match /panic_alerts/{alertId} {
+      allow get: if isValidId(alertId) && isVerified() && (existing().reporterUid == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (resource.data.reporterUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(alertId)
+        && isVerified()
+        && isValidPanicAlert(incoming())
+        && incoming().reporterUid == request.auth.uid
+        && incoming().status == 'aktif'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(alertId)
+        && isAdmin()
+        && isValidPanicAlert(incoming())
+        && incoming().reporterUid == existing().reporterUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'handledByName', 'updatedAt']);
+      allow delete: if isValidId(alertId) && isAdmin();
+    }
+
+    match /forum_posts/{postId} {
+      allow get: if isValidId(postId) && existing().visibility == 'rt32_public';
+      allow list: if resource.data.visibility == 'rt32_public';
+      allow create: if isValidId(postId)
+        && isVerified()
+        && isValidForumPost(incoming())
+        && incoming().authorUid == request.auth.uid
+        && incoming().replyCount == 0
+        && incoming().status == 'terbuka'
+        && (incoming().authorRole == 'warga' || isAdmin())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(postId)
+        && isVerified()
+        && isValidForumPost(incoming())
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().authorUid == request.auth.uid
+            && existing().status != 'ditutup'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'updatedAt'])
+          ) ||
+          (
+            existing().status != 'ditutup'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['replyCount', 'updatedAt'])
+            && incoming().replyCount == existing().replyCount + 1
+          )
+        );
+      allow delete: if isValidId(postId) && isAdmin();
+
+      match /replies/{replyId} {
+        allow get: if isValidId(postId) && isValidId(replyId) && existing().visibility == 'rt32_public';
+        allow list: if resource.data.visibility == 'rt32_public';
+        allow create: if isValidId(postId)
+          && isValidId(replyId)
+          && isVerified()
+          && isValidForumReply(incoming())
+          && incoming().postId == postId
+          && incoming().authorUid == request.auth.uid
+          && (incoming().authorRole == 'warga' || isAdmin())
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/forum_posts/$(postId))
+          && get(/databases/$(database)/documents/forum_posts/$(postId)).data.status != 'ditutup'
+          && getAfter(/databases/$(database)/documents/forum_posts/$(postId)).data.replyCount == get(/databases/$(database)/documents/forum_posts/$(postId)).data.replyCount + 1;
+        allow delete: if isValidId(postId) && isValidId(replyId) && isAdmin();
+      }
+    }
+
+    match /polls/{pollId} {
+      allow get: if isValidId(pollId) && existing().visibility == 'rt32_public';
+      allow list: if resource.data.visibility == 'rt32_public';
+      allow create: if isValidId(pollId)
+        && isAdmin()
+        && isValidPoll(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().totalVotes == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(pollId)
+        && isVerified()
+        && isValidPoll(incoming())
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().status == 'aktif'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['optionCounts', 'totalVotes', 'updatedAt'])
+            && incoming().totalVotes == existing().totalVotes + 1
+            && !exists(/databases/$(database)/documents/polls/$(pollId)/votes/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/polls/$(pollId)/votes/$(request.auth.uid))
+          )
+        );
+      allow delete: if isValidId(pollId) && isAdmin();
+
+      match /votes/{voterUid} {
+        allow get: if isValidId(pollId) && isValidId(voterUid) && isVerified() && (voterUid == request.auth.uid || isAdmin());
+        allow list: if isVerified() && (resource.data.voterUid == request.auth.uid || isAdmin());
+        allow create: if isValidId(pollId)
+          && isValidId(voterUid)
+          && isVerified()
+          && voterUid == request.auth.uid
+          && isValidPollVote(incoming())
+          && incoming().voterUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/polls/$(pollId))
+          && get(/databases/$(database)/documents/polls/$(pollId)).data.status == 'aktif'
+          && !exists(/databases/$(database)/documents/polls/$(pollId)/votes/$(voterUid))
+          && getAfter(/databases/$(database)/documents/polls/$(pollId)).data.totalVotes == get(/databases/$(database)/documents/polls/$(pollId)).data.totalVotes + 1;
+        allow delete: if isValidId(pollId) && isValidId(voterUid) && isAdmin();
+      }
+    }
+
+    match /guestbook_entries/{entryId} {
+      allow get: if isValidId(entryId) && isVerified() && (existing().recordedByUid == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (resource.data.recordedByUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(entryId)
+        && isVerified()
+        && isValidGuestbookEntry(incoming())
+        && incoming().recordedByUid == request.auth.uid
+        && incoming().status == 'berkunjung'
+        && incoming().checkInAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(entryId)
+        && isVerified()
+        && isValidGuestbookEntry(incoming())
+        && incoming().recordedByUid == existing().recordedByUid
+        && incoming().checkInAt == existing().checkInAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().recordedByUid == request.auth.uid
+            && existing().status == 'berkunjung'
+            && incoming().status == 'selesai'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'checkOutAt', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(entryId) && isAdmin();
+    }
+
+    match /activity_logs/{logId} {
+      allow get: if isValidId(logId) && isVerified() && (existing().visibility == 'rt32_public' || existing().actorUid == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (resource.data.visibility == 'rt32_public' || resource.data.actorUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(logId)
+        && isVerified()
+        && isValidActivityLog(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (incoming().visibility == 'rt32_public' || isAdmin());
+      allow delete: if isValidId(logId) && isAdmin();
+    }
+
+    match /cloud_backups/{backupId} {
+      allow get: if isValidId(backupId) && isVerified() && (existing().createdByUid == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (resource.data.createdByUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(backupId)
+        && isVerified()
+        && isValidCloudBackup(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (incoming().triggerMode == 'otomatis' || isAdmin());
+      allow delete: if isValidId(backupId) && isAdmin();
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "WEB SMART RT 32",
+  "description": "Platform digital terpadu untuk manajemen warga RT 32: pembayaran iuran online, kas transparan real-time, pengaduan cepat, tombol panik, notifikasi WhatsApp, forum diskusi, voting, dan buku tamu digital.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
