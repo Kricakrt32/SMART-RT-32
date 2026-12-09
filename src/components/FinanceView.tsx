@@ -5,9 +5,11 @@ import {
   Download,
   FileSpreadsheet,
   MessageCircle,
+  Pencil,
   Plus,
   QrCode,
   Receipt,
+  Trash2,
   Wallet,
   XCircle,
 } from 'lucide-react';
@@ -18,6 +20,7 @@ import type {
   DuesCategory,
   DuesPayment,
   PaymentMethod,
+  SiteSettings,
 } from '../types';
 import {
   buildWhatsAppLink,
@@ -35,7 +38,9 @@ import { FinanceCharts } from './FinanceCharts';
 
 interface FinanceViewProps {
   isAdmin: boolean;
+  isSuperAdmin: boolean;
   isSignedIn: boolean;
+  siteSettings: SiteSettings;
   onRequireLogin: () => void;
   rtWhatsapp: string;
   residentName: string;
@@ -53,6 +58,7 @@ interface FinanceViewProps {
     payment: DuesPayment,
     decision: 'verified' | 'rejected',
   ) => Promise<void>;
+  onDeleteDuesPayment: (id: string) => Promise<void>;
   onAddCashTransaction: (data: {
     type: CashType;
     category: CashCategory;
@@ -61,14 +67,19 @@ interface FinanceViewProps {
     amount: number;
     month: string;
   }) => Promise<boolean>;
+  onUpdateCashTransaction: (
+    id: string,
+    data: {
+      type: CashType;
+      category: CashCategory;
+      title: string;
+      description: string;
+      amount: number;
+      month: string;
+    },
+  ) => Promise<boolean>;
+  onDeleteCashTransaction: (id: string) => Promise<void>;
 }
-
-const DUES_PACKAGES: { value: DuesCategory; label: string; amount: number; desc: string }[] = [
-  { value: 'paket_lengkap', label: 'Paket Lengkap Bulanan', amount: 100000, desc: 'Keamanan + Kebersihan + Kas Sosial' },
-  { value: 'keamanan', label: 'Iuran Keamanan & Ronda', amount: 50000, desc: 'Operasional Pos Kamling & Satpam' },
-  { value: 'kebersihan', label: 'Iuran Kebersihan & Sampah', amount: 35000, desc: 'Pengangkutan sampah & taman' },
-  { value: 'kas_sosial', label: 'Kas Sosial & Kematian', amount: 25000, desc: 'Dana sosial kemasyarakatan RT 32' },
-];
 
 const METHODS: PaymentMethod[] = ['QRIS', 'VA BRI', 'VA BCA', 'GoPay', 'OVO', 'Transfer Bank'];
 
@@ -80,7 +91,9 @@ const STATUS_LABEL: Record<string, string> = {
 
 export const FinanceView: React.FC<FinanceViewProps> = ({
   isAdmin,
+  isSuperAdmin,
   isSignedIn,
+  siteSettings,
   onRequireLogin,
   rtWhatsapp,
   residentName,
@@ -89,7 +102,10 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
   transactions,
   onSubmitDuesPayment,
   onVerifyDuesPayment,
+  onDeleteDuesPayment,
   onAddCashTransaction,
+  onUpdateCashTransaction,
+  onDeleteCashTransaction,
 }) => {
   const [selectedMonth, setSelectedMonth] = useState(getCurrentMonthKey());
   const [payCategory, setPayCategory] = useState<DuesCategory>('paket_lengkap');
@@ -101,6 +117,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
   const [copiedCode, setCopiedCode] = useState(false);
 
   const [showTxForm, setShowTxForm] = useState(false);
+  const [editingTxId, setEditingTxId] = useState<string | null>(null);
   const [txType, setTxType] = useState<CashType>('income');
   const [txCat, setTxCat] = useState<CashCategory>('iuran_warga');
   const [txTitle, setTxTitle] = useState('');
@@ -110,7 +127,37 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
 
   const [ledgerFilter, setLedgerFilter] = useState<'all' | CashType>('all');
 
-  const selectedPkg = DUES_PACKAGES.find((p) => p.value === payCategory) || DUES_PACKAGES[0];
+  const duesPackages = useMemo(
+    () => [
+      {
+        value: 'paket_lengkap' as DuesCategory,
+        label: 'Paket Lengkap Bulanan',
+        amount: siteSettings.duesRates.paket_lengkap,
+        desc: 'Keamanan + Kebersihan + Kas Sosial',
+      },
+      {
+        value: 'keamanan' as DuesCategory,
+        label: 'Iuran Keamanan & Ronda',
+        amount: siteSettings.duesRates.keamanan,
+        desc: 'Operasional Pos Kamling & Satpam',
+      },
+      {
+        value: 'kebersihan' as DuesCategory,
+        label: 'Iuran Kebersihan & Sampah',
+        amount: siteSettings.duesRates.kebersihan,
+        desc: 'Pengangkutan sampah & taman',
+      },
+      {
+        value: 'kas_sosial' as DuesCategory,
+        label: 'Kas Sosial & Kematian',
+        amount: siteSettings.duesRates.kas_sosial,
+        desc: 'Dana sosial kemasyarakatan RT 32',
+      },
+    ],
+    [siteSettings.duesRates],
+  );
+
+  const selectedPkg = duesPackages.find((p) => p.value === payCategory) || duesPackages[0];
 
   const monthTransactions = useMemo(
     () =>
@@ -164,32 +211,52 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
     }
   };
 
+  const startEditTx = (tx: CashTransaction) => {
+    setEditingTxId(tx.id);
+    setTxType(tx.type);
+    setTxCat(tx.category);
+    setTxTitle(tx.title);
+    setTxDesc(tx.description || '');
+    setTxAmount(String(tx.amount));
+    setTxMonth(tx.month);
+    setShowTxForm(true);
+  };
+
+  const resetTxForm = () => {
+    setEditingTxId(null);
+    setTxType('income');
+    setTxCat('iuran_warga');
+    setTxTitle('');
+    setTxDesc('');
+    setTxAmount('');
+    setTxMonth(getCurrentMonthKey());
+    setShowTxForm(false);
+  };
+
   const handleTxSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const numeric = Number(txAmount);
     if (!numeric || numeric <= 0) return;
-    const ok = await onAddCashTransaction({
+    const payload = {
       type: txType,
       category: txCat,
       title: txTitle,
       description: txDesc,
       amount: numeric,
       month: txMonth,
-    });
-    if (ok) {
-      setTxTitle('');
-      setTxDesc('');
-      setTxAmount('');
-      setShowTxForm(false);
-    }
+    };
+    const ok = editingTxId
+      ? await onUpdateCashTransaction(editingTxId, payload)
+      : await onAddCashTransaction(payload);
+    if (ok) resetTxForm();
   };
 
   const virtualAccountNumber =
     payMethod === 'VA BRI'
-      ? '888320001928374'
+      ? siteSettings.vaBri || '888320001928374'
       : payMethod === 'VA BCA'
-        ? '390320001928374'
-        : '0812-3456-7832';
+        ? siteSettings.vaBca || '390320001928374'
+        : siteSettings.rtWhatsapp || rtWhatsapp;
 
   return (
     <div className="space-y-8">
@@ -200,7 +267,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
             Iuran Digital &amp; Transparansi Kas RT 32
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
-            Pembayaran iuran warga online, grafik arus kas real-time, kwitansi PDF, dan laporan keuangan bulanan terbuka.
+            Pembayaran iuran warga online, mutasi kas sinkron real-time, kwitansi PDF, dan laporan keuangan bulanan terbuka.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -283,7 +350,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
 
           <form onSubmit={handlePaySubmit} className="space-y-4">
             <div className="space-y-2">
-              {DUES_PACKAGES.map((pkg) => (
+              {duesPackages.map((pkg) => (
                 <button
                   key={pkg.value}
                   type="button"
@@ -344,10 +411,10 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                   {payMethod === 'QRIS' ? 'QRIS Resmi Kas RT 32' : `Tujuan ${payMethod}`}
                 </div>
                 <div className="text-sm font-mono-num font-bold text-slate-900 dark:text-slate-100 break-all">
-                  {payMethod === 'QRIS' ? 'NMID: ID102003200032' : virtualAccountNumber}
+                  {payMethod === 'QRIS' ? `NMID: ${siteSettings.qrisNmid || 'ID102003200032'}` : virtualAccountNumber}
                 </div>
                 <div className="text-xs text-slate-500 dark:text-slate-400">
-                  Atas nama: <span className="font-medium text-slate-700 dark:text-slate-200">Kas Resmi RT 32</span>
+                  Atas nama: <span className="font-medium text-slate-700 dark:text-slate-200">{siteSettings.bankAccountName}</span>
                 </div>
               </div>
               {payMethod === 'QRIS' ? (
@@ -452,11 +519,18 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
               {isAdmin && (
                 <button
                   type="button"
-                  onClick={() => setShowTxForm((v) => !v)}
+                  onClick={() => {
+                    if (showTxForm && editingTxId) {
+                      resetTxForm();
+                    } else {
+                      setEditingTxId(null);
+                      setShowTxForm((v) => !v);
+                    }
+                  }}
                   className="inline-flex items-center justify-center gap-1 h-9 px-3 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] whitespace-nowrap shrink-0 leading-none"
                 >
                   <Plus className="w-3.5 h-3.5 shrink-0" />
-                  <span>Catat Kas</span>
+                  <span>{showTxForm ? 'Tutup Form' : 'Catat Kas'}</span>
                 </button>
               )}
             </div>
@@ -467,6 +541,9 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
               onSubmit={handleTxSubmit}
               className="p-4 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-3"
             >
+              <div className="sm:col-span-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                {editingTxId ? 'Edit Transaksi Kas RT' : 'Catat Transaksi Kas Baru'}
+              </div>
               <select
                 value={txType}
                 onChange={(e) => setTxType(e.target.value as CashType)}
@@ -524,28 +601,40 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                 placeholder="Keterangan tambahan..."
                 className="sm:col-span-2 px-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
               />
-              <button
-                type="submit"
-                className="sm:col-span-2 py-2 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46]"
-              >
-                Simpan ke Buku Kas Transparan
-              </button>
+              <div className="sm:col-span-2 flex gap-2">
+                {editingTxId && (
+                  <button
+                    type="button"
+                    onClick={resetTxForm}
+                    className="px-4 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700"
+                  >
+                    Batal
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  className="flex-1 py-2 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46]"
+                >
+                  {editingTxId ? 'Simpan Perubahan Kas' : 'Simpan ke Buku Kas Transparan'}
+                </button>
+              </div>
             </form>
           )}
 
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[520px] text-left border-collapse">
+            <table className="w-full min-w-[540px] text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
                   <th className="py-2.5 pr-4 font-medium">Transaksi</th>
                   <th className="py-2.5 px-3 font-medium whitespace-nowrap">Kategori</th>
                   <th className="py-2.5 pl-3 font-medium text-right whitespace-nowrap">Nominal</th>
+                  {isAdmin && <th className="py-2.5 pl-3 font-medium text-right whitespace-nowrap">Aksi</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
                 {monthTransactions.length === 0 ? (
                   <tr>
-                    <td colSpan={3} className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                    <td colSpan={isAdmin ? 4 : 3} className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
                       Belum ada transaksi kas pada bulan {formatMonthLabel(selectedMonth)}.
                     </td>
                   </tr>
@@ -574,6 +663,28 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                         {tx.type === 'income' ? '+' : '-'}
                         {formatRupiah(tx.amount)}
                       </td>
+                      {isAdmin && (
+                        <td className="py-3 pl-3 align-top text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => startEditTx(tx)}
+                              title="Edit Transaksi"
+                              className="p-1.5 rounded-md text-slate-400 hover:text-emerald-700 dark:hover:text-emerald-400"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onDeleteCashTransaction(tx.id)}
+                              title="Hapus Transaksi"
+                              className="p-1.5 rounded-md text-slate-400 hover:text-red-600 dark:hover:text-red-400"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   ))
                 )}
@@ -591,7 +702,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             {isAdmin
-              ? 'Verifikasi setoran masuk untuk langsung mencatat pemasukan ke Buku Kas RT'
+              ? 'Verifikasi setoran masuk untuk langsung mencatat pemasukan ke Buku Kas RT secara real-time'
               : 'Unduh kwitansi digital resmi (PDF) untuk setiap pembayaran Anda'}
           </p>
         </div>
@@ -682,6 +793,16 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                               <XCircle className="w-4 h-4" />
                             </button>
                           </>
+                        )}
+                        {(isSuperAdmin || isAdmin) && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteDuesPayment(pay.id)}
+                            title="Hapus Catatan Iuran"
+                            className="inline-flex items-center justify-center w-8 h-8 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/50 shrink-0"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         )}
                       </div>
                     </td>

@@ -4,11 +4,104 @@ export type NavTab =
   | 'layanan'
   | 'forum'
   | 'buku_tamu'
+  | 'kependudukan'
   | 'riwayat';
 
 export type ThemePreference = 'auto' | 'light' | 'dark';
 
 export type UserRole = 'warga' | 'pengurus';
+
+export type StaffPosition =
+  | 'super_admin'
+  | 'ketua_rt'
+  | 'sekretaris'
+  | 'bendahara'
+  | 'divisi_keamanan'
+  | 'divisi_kebersihan'
+  | 'divisi_sosial'
+  | 'divisi_sarpras'
+  | 'divisi_humas';
+
+export interface StaffMarker {
+  uid: string;
+  email: string;
+  displayName: string;
+  position: StaffPosition;
+  roleLabel: string;
+  division: string;
+  active: boolean;
+  activationCode?: string;
+  assignedAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface StaffInvite {
+  id: string;
+  email: string;
+  displayName: string;
+  houseBlock?: string;
+  position: Exclude<StaffPosition, 'super_admin'>;
+  roleLabel: string;
+  division: string;
+  accessCode?: string;
+  active: boolean;
+  assignedByUid: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type ResidentType = 'tetap' | 'kontrak';
+export type ResidentStatus = 'aktif' | 'pindah' | 'meninggal';
+export type ResidentChangeType = 'penambahan' | 'pembaruan' | 'pengurangan';
+
+export interface ResidentRecord {
+  id: string;
+  fullName: string;
+  houseBlock: string;
+  kkNumber?: string;
+  residentType: ResidentType;
+  status: ResidentStatus;
+  familyMembersCount: number;
+  phone?: string;
+  notes?: string;
+  changeType: ResidentChangeType;
+  recordedByUid: string;
+  recordedByName: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface PopulationStats {
+  visibility: 'rt32_public';
+  totalActiveResidents: number;
+  totalHouseholds: number;
+  totalAdded: number;
+  totalRemoved: number;
+  lastActionNote?: string;
+  updatedByName: string;
+  updatedAt?: unknown;
+}
+
+export interface SiteSettings {
+  visibility: 'rt32_public';
+  portalName: string;
+  portalTagline: string;
+  heroTitle: string;
+  heroSubtitle: string;
+  rtWhatsapp?: string;
+  qrisNmid?: string;
+  vaBri?: string;
+  vaBca?: string;
+  bankAccountName: string;
+  duesRates: {
+    paket_lengkap: number;
+    keamanan: number;
+    kebersihan: number;
+    kas_sosial: number;
+  };
+  updatedByName: string;
+  updatedAt?: unknown;
+}
 
 export interface UserPublic {
   uid: string;
@@ -231,7 +324,9 @@ export type ActivityModule =
   | 'forum'
   | 'voting'
   | 'buku_tamu'
-  | 'backup';
+  | 'backup'
+  | 'kependudukan'
+  | 'pengaturan';
 
 export interface ActivityLog {
   id: string;

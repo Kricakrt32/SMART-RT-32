@@ -1,7 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
-import type { ActivityLog, CashTransaction, DuesPayment } from '../types';
+import type { ActivityLog, CashTransaction, DuesPayment, ResidentRecord } from '../types';
 import { formatDateTimeID, formatMonthLabel, formatRupiah } from './format';
 
 const CATEGORY_LABEL: Record<string, string> = {
@@ -182,3 +182,56 @@ export function exportActivityHistoryExcel(logs: ActivityLog[]): void {
   XLSX.utils.book_append_sheet(wb, ws, 'Riwayat Aktivitas');
   XLSX.writeFile(wb, `Riwayat_Aktivitas_RT32_${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
+
+export function exportResidentsPDF(residents: ResidentRecord[]): void {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  doc.setFillColor(6, 78, 59);
+  doc.rect(0, 0, 210, 26, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(15);
+  doc.text('DATA KEPENDUDUKAN WARGA — WEB SMART RT 32', 14, 13);
+  doc.setFontSize(9.5);
+  doc.setTextColor(226, 232, 240);
+  doc.text(`Dicetak: ${formatDateTimeID(new Date())} | Total Catatan KK/Warga: ${residents.length}`, 14, 20);
+
+  const rows = residents.map((r, idx) => [
+    String(idx + 1),
+    r.fullName,
+    r.houseBlock,
+    String(r.familyMembersCount),
+    r.residentType === 'tetap' ? 'Warga Tetap' : 'Kontrak',
+    r.status.toUpperCase(),
+    r.notes || '-',
+  ]);
+
+  autoTable(doc, {
+    startY: 32,
+    head: [['No', 'Nama Kepala / Warga', 'Blok', 'Jiwa', 'Jenis', 'Status', 'Catatan']],
+    body: rows.length ? rows : [['-', '-', '-', '-', '-', '-', 'Belum ada data warga tercatat']],
+    styles: { fontSize: 8.5, cellPadding: 2.5 },
+    headStyles: { fillColor: [6, 78, 59] },
+  });
+
+  doc.save(`Data_Penduduk_RT32_${new Date().toISOString().slice(0, 10)}.pdf`);
+}
+
+export function exportResidentsExcel(residents: ResidentRecord[]): void {
+  const rows = residents.map((r, idx) => ({
+    No: idx + 1,
+    Nama_Lengkap: r.fullName,
+    Blok_Rumah: r.houseBlock,
+    No_KK_Label: r.kkNumber || '',
+    Jumlah_Jiwa: r.familyMembersCount,
+    Jenis_Warga: r.residentType,
+    Status_Huni: r.status,
+    Telepon: r.phone || '',
+    Catatan: r.notes || '',
+    Diperbarui: formatDateTimeID(r.updatedAt),
+  }));
+
+  const ws = XLSX.utils.json_to_sheet(rows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Data Penduduk RT 32');
+  XLSX.writeFile(wb, `Data_Penduduk_RT32_${new Date().toISOString().slice(0, 10)}.xlsx`);
+}
+

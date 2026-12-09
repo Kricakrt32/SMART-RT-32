@@ -1,23 +1,36 @@
 import React, { useMemo, useState } from 'react';
-import { Check, MessageSquare, Plus, Send, Vote } from 'lucide-react';
+import { Check, MessageSquare, Pencil, Plus, Send, Trash2, Vote } from 'lucide-react';
 import type { ForumCategory, ForumPost, ForumReply, ForumStatus, Poll } from '../types';
 import { formatDateTimeID } from '../utils/format';
 
 interface ForumVotingViewProps {
   isAdmin: boolean;
+  isSuperAdmin: boolean;
   isSignedIn: boolean;
   onRequireLogin: () => void;
   forumPosts: ForumPost[];
   repliesByPost: Record<string, ForumReply[]>;
   polls: Poll[];
   userVotes: Record<string, string>;
-  onLoadReplies: (postId: string) => Promise<void>;
+  onExpandedPostChange: (postId: string | null) => void;
   onCreatePost: (data: {
     category: ForumCategory;
     title: string;
     content: string;
   }) => Promise<boolean>;
+  onEditPost: (
+    postId: string,
+    data: {
+      category: ForumCategory;
+      title: string;
+      content: string;
+      status: ForumStatus;
+    },
+  ) => Promise<boolean>;
+  onDeletePost: (postId: string) => Promise<void>;
   onCreateReply: (postId: string, content: string) => Promise<boolean>;
+  onEditReply: (postId: string, replyId: string, content: string) => Promise<boolean>;
+  onDeleteReply: (postId: string, replyId: string) => Promise<void>;
   onUpdatePostStatus: (postId: string, status: ForumStatus) => Promise<void>;
   onPromotePostToPoll: (post: ForumPost) => Promise<void>;
   onCreatePoll: (data: {
@@ -26,6 +39,16 @@ interface ForumVotingViewProps {
     options: string[];
     deadline: string;
   }) => Promise<boolean>;
+  onEditPoll: (
+    pollId: string,
+    data: {
+      question: string;
+      description: string;
+      deadline: string;
+      status: 'aktif' | 'ditutup';
+    },
+  ) => Promise<boolean>;
+  onDeletePoll: (pollId: string) => Promise<void>;
   onCastVote: (poll: Poll, optionId: string) => Promise<void>;
   onTogglePollStatus: (pollId: string, nextStatus: 'aktif' | 'ditutup') => Promise<void>;
 }
@@ -39,18 +62,25 @@ const FORUM_CAT_LABEL: Record<ForumCategory, string> = {
 
 export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
   isAdmin,
+  isSuperAdmin,
   isSignedIn,
   onRequireLogin,
   forumPosts,
   repliesByPost,
   polls,
   userVotes,
-  onLoadReplies,
+  onExpandedPostChange,
   onCreatePost,
+  onEditPost,
+  onDeletePost,
   onCreateReply,
+  onEditReply,
+  onDeleteReply,
   onUpdatePostStatus,
   onPromotePostToPoll,
   onCreatePoll,
+  onEditPoll,
+  onDeletePoll,
   onCastVote,
   onTogglePollStatus,
 }) => {
@@ -60,14 +90,28 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
   const [postTitle, setPostTitle] = useState('');
   const [postContent, setPostContent] = useState('');
 
+  const [editingPostId, setEditingPostId] = useState<string | null>(null);
+  const [editPostCat, setEditPostCat] = useState<ForumCategory>('tanya_pengurus');
+  const [editPostTitle, setEditPostTitle] = useState('');
+  const [editPostContent, setEditPostContent] = useState('');
+  const [editPostStatus, setEditPostStatus] = useState<ForumStatus>('terbuka');
+
   const [expandedPostId, setExpandedPostId] = useState<string | null>(null);
   const [replyDraft, setReplyDraft] = useState('');
+  const [editingReplyId, setEditingReplyId] = useState<string | null>(null);
+  const [editReplyContent, setEditReplyContent] = useState('');
 
   const [showPollForm, setShowPollForm] = useState(false);
   const [pollQuestion, setPollQuestion] = useState('');
   const [pollDesc, setPollDesc] = useState('');
   const [pollOptionsText, setPollOptionsText] = useState('Setuju\nPerlu Diskusi Ulang\nTidak Setuju');
   const [pollDeadline, setPollDeadline] = useState('31 Des 2026');
+
+  const [editingPollId, setEditingPollId] = useState<string | null>(null);
+  const [editPollQ, setEditPollQ] = useState('');
+  const [editPollDesc, setEditPollDesc] = useState('');
+  const [editPollDeadline, setEditPollDeadline] = useState('');
+  const [editPollStatus, setEditPollStatus] = useState<'aktif' | 'ditutup'>('aktif');
 
   const filteredPosts = useMemo(
     () => forumPosts.filter((p) => catFilter === 'all' || p.category === catFilter),
@@ -88,13 +132,10 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
     }
   };
 
-  const handleToggleThread = async (postId: string) => {
-    if (expandedPostId === postId) {
-      setExpandedPostId(null);
-      return;
-    }
-    setExpandedPostId(postId);
-    await onLoadReplies(postId);
+  const handleToggleThread = (postId: string) => {
+    const next = expandedPostId === postId ? null : postId;
+    setExpandedPostId(next);
+    onExpandedPostChange(next);
   };
 
   const handleSendReply = async (e: React.FormEvent, postId: string) => {
@@ -136,7 +177,7 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
           Forum Diskusi &amp; Voting Keputusan Warga
         </h1>
         <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
-          Tanya jawab langsung antara warga dan pengurus RT 32, terhubung dengan jajak pendapat keputusan bersama.
+          Tanya jawab langsung antara warga dan pengurus RT 32 dengan pembaruan balasan serta hasil voting secara real-time.
         </p>
       </section>
 
@@ -256,15 +297,117 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                       <span aria-hidden="true">·</span>
                       <span className="font-mono-num whitespace-nowrap">{formatDateTimeID(post.createdAt)}</span>
                     </div>
-                    <span className="font-medium uppercase text-[11px] whitespace-nowrap shrink-0">{post.status}</span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="font-medium uppercase text-[11px] whitespace-nowrap">{post.status}</span>
+                      {isAdmin && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (editingPostId === post.id) {
+                                setEditingPostId(null);
+                              } else {
+                                setEditingPostId(post.id);
+                                setEditPostCat(post.category);
+                                setEditPostTitle(post.title);
+                                setEditPostContent(post.content);
+                                setEditPostStatus(post.status);
+                              }
+                            }}
+                            title="Edit Topik"
+                            className="p-1 rounded text-slate-400 hover:text-emerald-700 dark:hover:text-emerald-400"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDeletePost(post.id)}
+                            title="Hapus Topik"
+                            className="p-1 rounded text-slate-400 hover:text-red-600 dark:hover:text-red-400"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
 
-                  <h3 className="text-base font-semibold text-slate-900 dark:text-slate-50">
-                    {post.title}
-                  </h3>
-                  <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                    {post.content}
-                  </p>
+                  {editingPostId === post.id ? (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        const ok = await onEditPost(post.id, {
+                          category: editPostCat,
+                          title: editPostTitle,
+                          content: editPostContent,
+                          status: editPostStatus,
+                        });
+                        if (ok) setEditingPostId(null);
+                      }}
+                      className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2"
+                    >
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <select
+                          value={editPostCat}
+                          onChange={(e) => setEditPostCat(e.target.value as ForumCategory)}
+                          className="h-8 px-2 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                        >
+                          {Object.entries(FORUM_CAT_LABEL).map(([k, lbl]) => (
+                            <option key={k} value={k}>
+                              {lbl}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          value={editPostStatus}
+                          onChange={(e) => setEditPostStatus(e.target.value as ForumStatus)}
+                          className="h-8 px-2 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                        >
+                          <option value="terbuka">Terbuka</option>
+                          <option value="terjawab">Terjawab</option>
+                          <option value="ditutup">Ditutup</option>
+                        </select>
+                      </div>
+                      <input
+                        type="text"
+                        required
+                        value={editPostTitle}
+                        onChange={(e) => setEditPostTitle(e.target.value)}
+                        className="w-full px-3 py-1.5 text-sm rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                      />
+                      <textarea
+                        rows={3}
+                        required
+                        value={editPostContent}
+                        onChange={(e) => setEditPostContent(e.target.value)}
+                        className="w-full px-3 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                      />
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditingPostId(null)}
+                          className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700"
+                        >
+                          Batal
+                        </button>
+                        <button
+                          type="submit"
+                          className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#064E3B] text-white"
+                        >
+                          Simpan
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <>
+                      <h3 className="text-base font-semibold text-slate-900 dark:text-slate-50">
+                        {post.title}
+                      </h3>
+                      <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                        {post.content}
+                      </p>
+                    </>
+                  )}
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <button
@@ -317,17 +460,72 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                       ) : (
                         replies.map((r) => (
                           <div key={r.id} className="space-y-1">
-                            <div className="text-xs text-slate-500 dark:text-slate-400">
-                              <span className="font-semibold text-slate-800 dark:text-slate-200">
-                                {r.authorName}
-                              </span>
-                              {r.authorRole === 'pengurus' && (
-                                <span className="text-emerald-700 dark:text-emerald-400"> · Pengurus RT</span>
+                            <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                              <div>
+                                <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                  {r.authorName}
+                                </span>
+                                {r.authorRole === 'pengurus' && (
+                                  <span className="text-emerald-700 dark:text-emerald-400"> · Pengurus RT</span>
+                                )}
+                                <span aria-hidden="true"> · </span>
+                                <span className="font-mono-num">{formatDateTimeID(r.createdAt)}</span>
+                              </div>
+                              {isAdmin && (
+                                <div className="flex items-center gap-1 shrink-0">
+                                  {isSuperAdmin && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingReplyId(r.id);
+                                        setEditReplyContent(r.content);
+                                      }}
+                                      title="Edit Balasan"
+                                      className="p-1 text-slate-400 hover:text-emerald-700"
+                                    >
+                                      <Pencil className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => onDeleteReply(post.id, r.id)}
+                                    title="Hapus Balasan"
+                                    className="p-1 text-slate-400 hover:text-red-600"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                </div>
                               )}
-                              <span aria-hidden="true"> · </span>
-                              <span className="font-mono-num">{formatDateTimeID(r.createdAt)}</span>
                             </div>
-                            <p className="text-sm text-slate-700 dark:text-slate-300">{r.content}</p>
+
+                            {editingReplyId === r.id ? (
+                              <form
+                                onSubmit={async (e) => {
+                                  e.preventDefault();
+                                  const ok = await onEditReply(post.id, r.id, editReplyContent);
+                                  if (ok) setEditingReplyId(null);
+                                }}
+                                className="flex gap-2"
+                              >
+                                <input
+                                  type="text"
+                                  required
+                                  minLength={2}
+                                  maxLength={1200}
+                                  value={editReplyContent}
+                                  onChange={(e) => setEditReplyContent(e.target.value)}
+                                  className="flex-1 h-8 px-2.5 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                                />
+                                <button
+                                  type="submit"
+                                  className="h-8 px-3 text-xs font-semibold rounded-lg bg-[#064E3B] text-white"
+                                >
+                                  Simpan
+                                </button>
+                              </form>
+                            ) : (
+                              <p className="text-sm text-slate-700 dark:text-slate-300">{r.content}</p>
+                            )}
                           </div>
                         ))
                       )}
@@ -453,8 +651,106 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                         </p>
                       )}
                     </div>
-                    <Vote className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
+                    <div className="flex items-center gap-1 shrink-0 mt-0.5">
+                      {isAdmin && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (editingPollId === poll.id) {
+                                setEditingPollId(null);
+                              } else {
+                                setEditingPollId(poll.id);
+                                setEditPollQ(poll.question);
+                                setEditPollDesc(poll.description || '');
+                                setEditPollDeadline(poll.deadline || '');
+                                setEditPollStatus(poll.status);
+                              }
+                            }}
+                            title="Edit Voting"
+                            className="p-1 text-slate-400 hover:text-emerald-700"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDeletePoll(poll.id)}
+                            title="Hapus Voting"
+                            className="p-1 text-slate-400 hover:text-red-600"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      )}
+                      <Vote className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                    </div>
                   </div>
+
+                  {editingPollId === poll.id && (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        const ok = await onEditPoll(poll.id, {
+                          question: editPollQ,
+                          description: editPollDesc,
+                          deadline: editPollDeadline,
+                          status: editPollStatus,
+                        });
+                        if (ok) setEditingPollId(null);
+                      }}
+                      className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2"
+                    >
+                      <input
+                        type="text"
+                        required
+                        minLength={5}
+                        maxLength={200}
+                        value={editPollQ}
+                        onChange={(e) => setEditPollQ(e.target.value)}
+                        className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                      />
+                      <input
+                        type="text"
+                        maxLength={400}
+                        value={editPollDesc}
+                        onChange={(e) => setEditPollDesc(e.target.value)}
+                        placeholder="Deskripsi"
+                        className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                      />
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={editPollDeadline}
+                          onChange={(e) => setEditPollDeadline(e.target.value)}
+                          placeholder="Batas waktu"
+                          className="flex-1 px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                        />
+                        <select
+                          value={editPollStatus}
+                          onChange={(e) => setEditPollStatus(e.target.value as 'aktif' | 'ditutup')}
+                          className="px-2 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                        >
+                          <option value="aktif">Aktif</option>
+                          <option value="ditutup">Ditutup</option>
+                        </select>
+                      </div>
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditingPollId(null)}
+                          className="px-3 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-700"
+                        >
+                          Batal
+                        </button>
+                        <button
+                          type="submit"
+                          className="px-3 py-1 text-xs font-semibold rounded-lg bg-[#064E3B] text-white"
+                        >
+                          Simpan
+                        </button>
+                      </div>
+                    </form>
+                  )}
 
                   <div className="space-y-2">
                     {poll.options.map((opt) => {

@@ -22,6 +22,8 @@ interface HistoryBackupViewProps {
 const MODULE_LABELS: Record<ActivityModule, string> = {
   iuran: 'Iuran Warga',
   kas: 'Kas RT',
+  kependudukan: 'Kependudukan',
+  pengaturan: 'Pengaturan Portal',
   pengumuman: 'Pengumuman',
   pengaduan: 'Pengaduan',
   panik: 'Tombol Panik',

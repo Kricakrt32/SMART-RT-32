@@ -30,14 +30,98 @@
     },
     "AdminMarker": {
       "title": "AdminMarker",
-      "description": "Trusted pengurus RT admin marker document.",
+      "description": "Trusted pengurus RT admin marker with granular position and division.",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "position": { "type": "string", "enum": ["super_admin", "ketua_rt", "sekretaris", "bendahara", "divisi_keamanan", "divisi_kebersihan", "divisi_sosial", "divisi_sarpras", "divisi_humas"] },
         "roleLabel": { "type": "string", "minLength": 1, "maxLength": 60 },
-        "assignedAt": { "type": "string", "format": "date-time" }
+        "division": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "active": { "type": "boolean" },
+        "activationCode": { "type": "string", "maxLength": 32 },
+        "assignedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["uid", "roleLabel", "assignedAt"]
+      "required": ["uid", "email", "displayName", "position", "roleLabel", "division", "active", "assignedAt", "updatedAt"]
+    },
+    "StaffInvite": {
+      "title": "StaffInvite",
+      "description": "Super Admin appointment for Ketua RT, Sekretaris, and Pengurus Divisi Google accounts.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "houseBlock": { "type": "string", "maxLength": 32 },
+        "position": { "type": "string", "enum": ["ketua_rt", "sekretaris", "bendahara", "divisi_keamanan", "divisi_kebersihan", "divisi_sosial", "divisi_sarpras", "divisi_humas"] },
+        "roleLabel": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "division": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "accessCode": { "type": "string", "maxLength": 32 },
+        "active": { "type": "boolean" },
+        "assignedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "displayName", "position", "roleLabel", "division", "active", "assignedByUid", "createdAt", "updatedAt"]
+    },
+    "ResidentRecord": {
+      "title": "ResidentRecord",
+      "description": "Real-time RT 32 resident & household registry for population additions and reductions.",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "houseBlock": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "kkNumber": { "type": "string", "maxLength": 32 },
+        "residentType": { "type": "string", "enum": ["tetap", "kontrak"] },
+        "status": { "type": "string", "enum": ["aktif", "pindah", "meninggal"] },
+        "familyMembersCount": { "type": "number" },
+        "phone": { "type": "string", "maxLength": 24 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "changeType": { "type": "string", "enum": ["penambahan", "pembaruan", "pengurangan"] },
+        "recordedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recordedByName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fullName", "houseBlock", "residentType", "status", "familyMembersCount", "changeType", "recordedByUid", "recordedByName", "createdAt", "updatedAt"]
+    },
+    "PopulationStats": {
+      "title": "PopulationStats",
+      "description": "Public real-time aggregate population metrics without citizen PII.",
+      "type": "object",
+      "properties": {
+        "visibility": { "type": "string", "enum": ["rt32_public"] },
+        "totalActiveResidents": { "type": "number" },
+        "totalHouseholds": { "type": "number" },
+        "totalAdded": { "type": "number" },
+        "totalRemoved": { "type": "number" },
+        "lastActionNote": { "type": "string", "maxLength": 200 },
+        "updatedByName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["visibility", "totalActiveResidents", "totalHouseholds", "totalAdded", "totalRemoved", "updatedByName", "updatedAt"]
+    },
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Super Admin live web configuration settings.",
+      "type": "object",
+      "properties": {
+        "visibility": { "type": "string", "enum": ["rt32_public"] },
+        "portalName": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "portalTagline": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "heroTitle": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "heroSubtitle": { "type": "string", "minLength": 5, "maxLength": 400 },
+        "rtWhatsapp": { "type": "string", "maxLength": 24 },
+        "qrisNmid": { "type": "string", "maxLength": 60 },
+        "vaBri": { "type": "string", "maxLength": 40 },
+        "vaBca": { "type": "string", "maxLength": 40 },
+        "bankAccountName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "duesRates": { "type": "object" },
+        "updatedByName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["visibility", "portalName", "portalTagline", "heroTitle", "heroSubtitle", "bankAccountName", "duesRates", "updatedByName", "updatedAt"]
     },
     "DuesPayment": {
       "title": "DuesPayment",
@@ -262,7 +346,7 @@
         "visibility": { "type": "string", "enum": ["rt32_public", "admin_only"] },
         "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "actorName": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "module": { "type": "string", "enum": ["iuran", "kas", "pengumuman", "pengaduan", "panik", "forum", "voting", "buku_tamu", "backup"] },
+        "module": { "type": "string", "enum": ["iuran", "kas", "pengumuman", "pengaduan", "panik", "forum", "voting", "buku_tamu", "backup", "kependudukan", "pengaturan"] },
         "action": { "type": "string", "minLength": 2, "maxLength": 160 },
         "detail": { "type": "string", "maxLength": 300 },
         "createdAt": { "type": "string", "format": "date-time" }
@@ -297,6 +381,22 @@
     "/admins/{userId}": {
       "schema": { "$ref": "#/entities/AdminMarker" },
       "description": "Trusted pengurus RT admin markers."
+    },
+    "/staff_invites/{emailId}": {
+      "schema": { "$ref": "#/entities/StaffInvite" },
+      "description": "Super Admin role assignments for Ketua RT, Sekretaris, and Pengurus Divisi."
+    },
+    "/residents/{residentId}": {
+      "schema": { "$ref": "#/entities/ResidentRecord" },
+      "description": "Real-time RT 32 resident directory for population additions and reductions."
+    },
+    "/population_stats/{statId}": {
+      "schema": { "$ref": "#/entities/PopulationStats" },
+      "description": "Public real-time aggregate population statistics."
+    },
+    "/site_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SiteSettings" },
+      "description": "Super Admin real-time portal configuration."
     },
     "/dues_payments/{paymentId}": {
       "schema": { "$ref": "#/entities/DuesPayment" },

@@ -14,15 +14,16 @@ import {
   Sun,
   SunMoon,
   UserCheck,
+  Users,
   Wallet,
   X,
 } from 'lucide-react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
-  getDocs,
   increment,
   limit,
   onSnapshot,
@@ -70,12 +71,23 @@ import type {
   PanicAlert,
   PaymentMethod,
   Poll,
+  PopulationStats,
+  ResidentChangeType,
+  ResidentRecord,
+  ResidentStatus,
+  ResidentType,
+  SiteSettings,
+  StaffInvite,
+  StaffMarker,
+  StaffPosition,
   ThemePreference,
   ToastNotice,
   UserPrivate,
   UserPublic,
 } from './types';
 import {
+  DEFAULT_POPULATION_STATS,
+  DEFAULT_SITE_SETTINGS,
   INITIAL_ACTIVITIES,
   INITIAL_ANNOUNCEMENTS,
   INITIAL_CASH,
@@ -92,7 +104,7 @@ import {
   getCurrentMonthKey,
   toDateObj,
 } from './utils/format';
-import { AuthModal } from './components/AuthModal';
+import { AuthModal, type LoginMode } from './components/AuthModal';
 import { QuickSearchModal } from './components/QuickSearchModal';
 import { PanicModal } from './components/PanicModal';
 import { HomeView } from './components/HomeView';
@@ -101,10 +113,12 @@ import { ComplaintsView } from './components/ComplaintsView';
 import { ForumVotingView } from './components/ForumVotingView';
 import { GuestbookView } from './components/GuestbookView';
 import { HistoryBackupView } from './components/HistoryBackupView';
+import { ResidentsStaffView } from './components/ResidentsStaffView';
 
 const SIDEBAR_ITEMS: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'beranda', label: 'Beranda & Info', icon: Home },
   { id: 'keuangan', label: 'Iuran & Kas RT', icon: Wallet },
+  { id: 'kependudukan', label: 'Penduduk & Pengurus', icon: Users },
   { id: 'layanan', label: 'Pengaduan & Panik', icon: MessageSquareWarning },
   { id: 'forum', label: 'Forum & Voting', icon: MessagesSquare },
   { id: 'buku_tamu', label: 'Buku Tamu Digital', icon: BookOpenCheck },
@@ -128,12 +142,32 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserPublic | null>(null);
   const [privateInfo, setPrivateInfo] = useState<UserPrivate | null>(null);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [staffMarker, setStaffMarker] = useState<StaffMarker | null>(null);
+  const [pendingInvite, setPendingInvite] = useState<StaffInvite | null>(null);
+
+  const isSuperAdmin = Boolean(
+    user && user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase() && user.emailVerified,
+  );
+  const isAdmin = isSuperAdmin || Boolean(staffMarker?.active);
+  const isCoreLeadership =
+    isSuperAdmin ||
+    Boolean(
+      staffMarker?.active &&
+        (staffMarker.position === 'ketua_rt' ||
+          staffMarker.position === 'sekretaris' ||
+          staffMarker.position === 'bendahara'),
+    );
 
   const [pushPermission, setPushPermission] = useState<NotificationPermission>(() =>
     typeof Notification !== 'undefined' ? Notification.permission : 'default',
   );
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
+
+  const [siteSettings, setSiteSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
+  const [populationStats, setPopulationStats] = useState<PopulationStats>(DEFAULT_POPULATION_STATS);
+  const [residents, setResidents] = useState<ResidentRecord[]>([]);
+  const [staffInvites, setStaffInvites] = useState<StaffInvite[]>([]);
+  const [staffMembers, setStaffMembers] = useState<StaffMarker[]>([]);
 
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [activities, setActivities] = useState<ActivityEvent[]>([]);
@@ -143,6 +177,7 @@ export default function App() {
   const [complaints, setComplaints] = useState<Complaint[]>([]);
   const [panicAlerts, setPanicAlerts] = useState<PanicAlert[]>([]);
   const [forumPosts, setForumPosts] = useState<ForumPost[]>([]);
+  const [expandedPostId, setExpandedPostId] = useState<string | null>(null);
   const [repliesByPost, setRepliesByPost] = useState<Record<string, ForumReply[]>>({});
   const [polls, setPolls] = useState<Poll[]>([]);
   const [userVotes, setUserVotes] = useState<Record<string, string>>({});
@@ -177,7 +212,7 @@ export default function App() {
       }
       pushToast(
         title,
-        'Gagal menyimpan ke server. Pastikan koneksi stabil dan akun Google Anda terverifikasi.',
+        'Gagal menyimpan ke server. Pastikan koneksi stabil dan hak akses Anda aktif.',
         'danger',
       );
     },
@@ -221,6 +256,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', handler);
   }, []);
 
+  // Auth listener & user profile bootstrap
   useEffect(() => {
     testConnection();
     const unsub = onAuthStateChanged(auth, async (currentUser) => {
@@ -228,21 +264,16 @@ export default function App() {
       if (!currentUser) {
         setProfile(null);
         setPrivateInfo(null);
-        setIsAdmin(false);
+        setStaffMarker(null);
+        setPendingInvite(null);
         setAuthReady(true);
         return;
       }
 
       const bootstrap =
-        currentUser.email === BOOTSTRAP_ADMIN_EMAIL && currentUser.emailVerified;
-      let adminFlag = bootstrap;
+        currentUser.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase() &&
+        currentUser.emailVerified;
       try {
-        if (!adminFlag) {
-          const adminSnap = await getDoc(doc(db, 'admins', currentUser.uid));
-          adminFlag = adminSnap.exists();
-        }
-        setIsAdmin(adminFlag);
-
         const userDocRef = doc(db, 'users', currentUser.uid);
         const userSnap = await getDoc(userDocRef);
         if (userSnap.exists()) {
@@ -283,54 +314,59 @@ export default function App() {
     return unsub;
   }, []);
 
-  const loadPublicCollections = useCallback(async () => {
-    try {
-      const [actSnap, cntSnap, txSnap, frmSnap, polSnap] = await Promise.all([
-        getDocs(query(collection(db, 'activities'), where('visibility', '==', 'rt32_public'), limit(30))),
-        getDocs(query(collection(db, 'emergency_contacts'), where('visibility', '==', 'rt32_public'), limit(30))),
-        getDocs(query(collection(db, 'cash_transactions'), where('visibility', '==', 'rt32_public'), limit(80))),
-        getDocs(query(collection(db, 'forum_posts'), where('visibility', '==', 'rt32_public'), limit(40))),
-        getDocs(query(collection(db, 'polls'), where('visibility', '==', 'rt32_public'), limit(20))),
-      ]);
-
-      const actList = actSnap.docs.map((d) => ({ id: d.id, ...d.data() } as ActivityEvent));
-      const cntList = cntSnap.docs.map((d) => ({ id: d.id, ...d.data() } as EmergencyContact));
-      const txList = txSnap.docs
-        .map((d) => ({ id: d.id, ...d.data() } as CashTransaction))
-        .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime());
-      const frmList = frmSnap.docs
-        .map((d) => ({ id: d.id, ...d.data() } as ForumPost))
-        .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime());
-      const polList = polSnap.docs
-        .map((d) => ({ id: d.id, ...d.data() } as Poll))
-        .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime());
-
-      const anyLive =
-        actList.length > 0 || cntList.length > 0 || txList.length > 0 || frmList.length > 0 || polList.length > 0;
-      setHasFirestorePublicData(anyLive);
-
-      setActivities(actList.length ? actList : (INITIAL_ACTIVITIES as ActivityEvent[]));
-      setContacts(cntList.length ? cntList : (INITIAL_CONTACTS as EmergencyContact[]));
-      setTransactions(txList.length ? txList : (INITIAL_CASH as CashTransaction[]));
-      setForumPosts(frmList.length ? frmList : (INITIAL_FORUM as ForumPost[]));
-      setPolls(polList.length ? polList : (INITIAL_POLLS as Poll[]));
-    } catch (err) {
-      console.error('Gagal memuat data publik RT 32:', err);
+  // Real-time listeners for own admin marker & own staff invite
+  useEffect(() => {
+    if (!authReady || !user) {
+      setStaffMarker(null);
+      setPendingInvite(null);
+      return;
     }
-  }, []);
 
+    const unsubAdminSelf = onSnapshot(
+      doc(db, 'admins', user.uid),
+      (snap) => {
+        if (snap.exists()) {
+          setStaffMarker(snap.data() as StaffMarker);
+        } else {
+          setStaffMarker(null);
+        }
+      },
+      () => {
+        setStaffMarker(null);
+      },
+    );
+
+    const emailLower = user.email?.toLowerCase();
+    let unsubInviteSelf = () => {};
+    if (emailLower && emailLower !== BOOTSTRAP_ADMIN_EMAIL.toLowerCase() && user.emailVerified) {
+      unsubInviteSelf = onSnapshot(
+        doc(db, 'staff_invites', emailLower),
+        (snap) => {
+          if (snap.exists()) {
+            setPendingInvite({ id: snap.id, ...snap.data() } as StaffInvite);
+          } else {
+            setPendingInvite(null);
+          }
+        },
+        () => {
+          setPendingInvite(null);
+        },
+      );
+    }
+
+    return () => {
+      unsubAdminSelf();
+      unsubInviteSelf();
+    };
+  }, [authReady, user]);
+
+  // 100% Real-Time PUBLIC listeners
   useEffect(() => {
     if (!authReady) return;
-    loadPublicCollections();
 
     initialAnnouncementSnapRef.current = true;
-    const annQuery = query(
-      collection(db, 'announcements'),
-      where('visibility', '==', 'rt32_public'),
-      limit(30),
-    );
     const unsubAnn = onSnapshot(
-      annQuery,
+      query(collection(db, 'announcements'), where('visibility', '==', 'rt32_public'), limit(30)),
       (snap) => {
         const list = snap.docs
           .map((d) => ({ id: d.id, ...d.data() } as Announcement))
@@ -348,6 +384,7 @@ export default function App() {
           });
         }
         initialAnnouncementSnapRef.current = false;
+        if (list.length > 0) setHasFirestorePublicData(true);
         setAnnouncements(list.length ? list : (INITIAL_ANNOUNCEMENTS as Announcement[]));
       },
       (error) => {
@@ -355,13 +392,34 @@ export default function App() {
       },
     );
 
-    const cashQuery = query(
-      collection(db, 'cash_transactions'),
-      where('visibility', '==', 'rt32_public'),
-      limit(80),
+    const unsubAct = onSnapshot(
+      query(collection(db, 'activities'), where('visibility', '==', 'rt32_public'), limit(30)),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() } as ActivityEvent))
+          .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime());
+        if (list.length > 0) setHasFirestorePublicData(true);
+        setActivities(list.length ? list : (INITIAL_ACTIVITIES as ActivityEvent[]));
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'activities');
+      },
     );
+
+    const unsubCnt = onSnapshot(
+      query(collection(db, 'emergency_contacts'), where('visibility', '==', 'rt32_public'), limit(30)),
+      (snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() } as EmergencyContact));
+        if (list.length > 0) setHasFirestorePublicData(true);
+        setContacts(list.length ? list : (INITIAL_CONTACTS as EmergencyContact[]));
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'emergency_contacts');
+      },
+    );
+
     const unsubCash = onSnapshot(
-      cashQuery,
+      query(collection(db, 'cash_transactions'), where('visibility', '==', 'rt32_public'), limit(120)),
       (snap) => {
         const list = snap.docs
           .map((d) => ({ id: d.id, ...d.data() } as CashTransaction))
@@ -374,13 +432,22 @@ export default function App() {
       },
     );
 
-    const pollQuery = query(
-      collection(db, 'polls'),
-      where('visibility', '==', 'rt32_public'),
-      limit(20),
+    const unsubForum = onSnapshot(
+      query(collection(db, 'forum_posts'), where('visibility', '==', 'rt32_public'), limit(40)),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() } as ForumPost))
+          .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime());
+        if (list.length > 0) setHasFirestorePublicData(true);
+        setForumPosts(list.length ? list : (INITIAL_FORUM as ForumPost[]));
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'forum_posts');
+      },
     );
+
     const unsubPolls = onSnapshot(
-      pollQuery,
+      query(collection(db, 'polls'), where('visibility', '==', 'rt32_public'), limit(20)),
       (snap) => {
         const list = snap.docs
           .map((d) => ({ id: d.id, ...d.data() } as Poll))
@@ -393,14 +460,69 @@ export default function App() {
       },
     );
 
+    const unsubPopStats = onSnapshot(
+      query(collection(db, 'population_stats'), where('visibility', '==', 'rt32_public'), limit(1)),
+      (snap) => {
+        const summaryDoc = snap.docs.find((d) => d.id === 'rt32_summary') || snap.docs[0];
+        if (summaryDoc) {
+          setPopulationStats(summaryDoc.data() as PopulationStats);
+        } else {
+          setPopulationStats(DEFAULT_POPULATION_STATS);
+        }
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'population_stats');
+      },
+    );
+
+    const unsubSiteSettings = onSnapshot(
+      query(collection(db, 'site_settings'), where('visibility', '==', 'rt32_public'), limit(1)),
+      (snap) => {
+        const cfgDoc = snap.docs.find((d) => d.id === 'rt32_config') || snap.docs[0];
+        if (cfgDoc) {
+          setSiteSettings(cfgDoc.data() as SiteSettings);
+        } else {
+          setSiteSettings(DEFAULT_SITE_SETTINGS);
+        }
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'site_settings');
+      },
+    );
+
     return () => {
       unsubAnn();
+      unsubAct();
+      unsubCnt();
       unsubCash();
+      unsubForum();
       unsubPolls();
+      unsubPopStats();
+      unsubSiteSettings();
     };
-  }, [authReady, loadPublicCollections, pushToast, triggerBrowserPush]);
+  }, [authReady, pushToast, triggerBrowserPush]);
 
-  const loadPrivateCollections = useCallback(async () => {
+  // Real-time listener for expanded forum post replies
+  useEffect(() => {
+    if (!authReady || !expandedPostId) return;
+    const unsubReplies = onSnapshot(
+      query(collection(db, 'forum_posts', expandedPostId, 'replies'), limit(80)),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() } as ForumReply))
+          .sort((a, b) => toDateObj(a.createdAt).getTime() - toDateObj(b.createdAt).getTime());
+        setRepliesByPost((prev) => ({ ...prev, [expandedPostId]: list }));
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, `forum_posts/${expandedPostId}/replies`);
+      },
+    );
+    return unsubReplies;
+  }, [authReady, expandedPostId]);
+
+  // 100% Real-Time AUTHENTICATED listeners
+  useEffect(() => {
+    if (!authReady) return;
     if (!user) {
       setDuesPayments([]);
       setComplaints([]);
@@ -411,87 +533,104 @@ export default function App() {
       return;
     }
 
-    try {
-      const duesQ = isAdmin
-        ? query(collection(db, 'dues_payments'), limit(50))
-        : query(collection(db, 'dues_payments'), where('uid', '==', user.uid), limit(50));
+    const duesQ = isAdmin
+      ? query(collection(db, 'dues_payments'), limit(80))
+      : query(collection(db, 'dues_payments'), where('uid', '==', user.uid), limit(80));
+    const unsubDues = onSnapshot(
+      duesQ,
+      (snap) => {
+        setDuesPayments(
+          snap.docs
+            .map((d) => ({ id: d.id, ...d.data() } as DuesPayment))
+            .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime()),
+        );
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, 'dues_payments'),
+    );
 
-      const compPublicQ = isAdmin
-        ? query(collection(db, 'complaints'), limit(50))
-        : query(collection(db, 'complaints'), where('isPublic', '==', true), limit(50));
-
-      const compMineQ = isAdmin
-        ? null
-        : query(collection(db, 'complaints'), where('reporterUid', '==', user.uid), limit(50));
-
-      const guestQ = isAdmin
-        ? query(collection(db, 'guestbook_entries'), limit(50))
-        : query(collection(db, 'guestbook_entries'), where('recordedByUid', '==', user.uid), limit(50));
-
-      const logQ = isAdmin
-        ? query(collection(db, 'activity_logs'), limit(80))
-        : query(collection(db, 'activity_logs'), where('visibility', '==', 'rt32_public'), limit(80));
-
-      const bkpQ = isAdmin
-        ? query(collection(db, 'cloud_backups'), limit(20))
-        : query(collection(db, 'cloud_backups'), where('createdByUid', '==', user.uid), limit(20));
-
-      const [duesSnap, compPublicSnap, compMineSnap, guestSnap, logSnap, bkpSnap] = await Promise.all([
-        getDocs(duesQ),
-        getDocs(compPublicQ),
-        compMineQ ? getDocs(compMineQ) : Promise.resolve(null),
-        getDocs(guestQ),
-        getDocs(logQ),
-        getDocs(bkpQ),
-      ]);
-
-      const mergedComplaintsMap = new Map<string, Complaint>();
-      compPublicSnap.docs.forEach((d) => {
-        mergedComplaintsMap.set(d.id, { id: d.id, ...d.data() } as Complaint);
-      });
-      compMineSnap?.docs.forEach((d) => {
-        mergedComplaintsMap.set(d.id, { id: d.id, ...d.data() } as Complaint);
-      });
-
-      setDuesPayments(
-        duesSnap.docs
-          .map((d) => ({ id: d.id, ...d.data() } as DuesPayment))
-          .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime()),
-      );
+    // Complaints live merge (admin sees all; citizen merges public + own)
+    let publicComplaintsMap = new Map<string, Complaint>();
+    let mineComplaintsMap = new Map<string, Complaint>();
+    const flushComplaints = () => {
+      const merged = new Map<string, Complaint>([...publicComplaintsMap, ...mineComplaintsMap]);
       setComplaints(
-        Array.from(mergedComplaintsMap.values()).sort(
+        Array.from(merged.values()).sort(
           (a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime(),
         ),
       );
-      setGuestbookEntries(
-        guestSnap.docs
-          .map((d) => ({ id: d.id, ...d.data() } as GuestbookEntry))
-          .sort((a, b) => toDateObj(b.checkInAt).getTime() - toDateObj(a.checkInAt).getTime()),
+    };
+
+    const unsubCompPublic = onSnapshot(
+      isAdmin
+        ? query(collection(db, 'complaints'), limit(80))
+        : query(collection(db, 'complaints'), where('isPublic', '==', true), limit(60)),
+      (snap) => {
+        publicComplaintsMap = new Map(snap.docs.map((d) => [d.id, { id: d.id, ...d.data() } as Complaint]));
+        flushComplaints();
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, 'complaints'),
+    );
+
+    let unsubCompMine = () => {};
+    if (!isAdmin) {
+      unsubCompMine = onSnapshot(
+        query(collection(db, 'complaints'), where('reporterUid', '==', user.uid), limit(50)),
+        (snap) => {
+          mineComplaintsMap = new Map(snap.docs.map((d) => [d.id, { id: d.id, ...d.data() } as Complaint]));
+          flushComplaints();
+        },
+        (error) => handleFirestoreError(error, OperationType.LIST, 'complaints'),
       );
-      const loadedLogs = logSnap.docs
-        .map((d) => ({ id: d.id, ...d.data() } as ActivityLog))
-        .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime());
-      setActivityLogs(loadedLogs.length ? loadedLogs : (INITIAL_LOGS as ActivityLog[]));
-      setCloudBackups(
-        bkpSnap.docs
-          .map((d) => ({ id: d.id, ...d.data() } as CloudBackup))
-          .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime()),
-      );
-    } catch (err) {
-      console.error('Gagal memuat koleksi terautentikasi:', err);
     }
-  }, [user, isAdmin]);
 
-  useEffect(() => {
-    if (!authReady) return;
-    loadPrivateCollections();
+    const guestQ = isAdmin
+      ? query(collection(db, 'guestbook_entries'), limit(60))
+      : query(collection(db, 'guestbook_entries'), where('recordedByUid', '==', user.uid), limit(60));
+    const unsubGuest = onSnapshot(
+      guestQ,
+      (snap) => {
+        setGuestbookEntries(
+          snap.docs
+            .map((d) => ({ id: d.id, ...d.data() } as GuestbookEntry))
+            .sort((a, b) => toDateObj(b.checkInAt).getTime() - toDateObj(a.checkInAt).getTime()),
+        );
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, 'guestbook_entries'),
+    );
 
-    if (!user) return;
+    const logQ = isAdmin
+      ? query(collection(db, 'activity_logs'), limit(80))
+      : query(collection(db, 'activity_logs'), where('visibility', '==', 'rt32_public'), limit(80));
+    const unsubLogs = onSnapshot(
+      logQ,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() } as ActivityLog))
+          .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime());
+        setActivityLogs(list.length ? list : (INITIAL_LOGS as ActivityLog[]));
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, 'activity_logs'),
+    );
+
+    const bkpQ = isAdmin
+      ? query(collection(db, 'cloud_backups'), limit(20))
+      : query(collection(db, 'cloud_backups'), where('createdByUid', '==', user.uid), limit(20));
+    const unsubBackups = onSnapshot(
+      bkpQ,
+      (snap) => {
+        setCloudBackups(
+          snap.docs
+            .map((d) => ({ id: d.id, ...d.data() } as CloudBackup))
+            .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime()),
+        );
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, 'cloud_backups'),
+    );
+
     initialPanicSnapRef.current = true;
     const panicQ = isAdmin
       ? query(collection(db, 'panic_alerts'), limit(30))
       : query(collection(db, 'panic_alerts'), where('reporterUid', '==', user.uid), limit(30));
-
     const unsubPanic = onSnapshot(
       panicQ,
       (snap) => {
@@ -520,13 +659,62 @@ export default function App() {
         initialPanicSnapRef.current = false;
         setPanicAlerts(list);
       },
-      (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'panic_alerts');
-      },
+      (error) => handleFirestoreError(error, OperationType.LIST, 'panic_alerts'),
     );
 
-    return unsubPanic;
-  }, [authReady, user, isAdmin, loadPrivateCollections, pushToast, triggerBrowserPush]);
+    return () => {
+      unsubDues();
+      unsubCompPublic();
+      unsubCompMine();
+      unsubGuest();
+      unsubLogs();
+      unsubBackups();
+      unsubPanic();
+    };
+  }, [authReady, user, isAdmin, pushToast, triggerBrowserPush]);
+
+  // 100% Real-Time STAFF / ADMIN listeners (Residents, Staff Invites, Staff Members)
+  useEffect(() => {
+    if (!authReady || !user || !isAdmin) {
+      setResidents([]);
+      setStaffInvites([]);
+      setStaffMembers([]);
+      return;
+    }
+
+    const unsubRes = onSnapshot(
+      query(collection(db, 'residents'), limit(250)),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() } as ResidentRecord))
+          .sort((a, b) => a.houseBlock.localeCompare(b.houseBlock));
+        setResidents(list);
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, 'residents'),
+    );
+
+    const unsubInvites = onSnapshot(
+      query(collection(db, 'staff_invites'), limit(50)),
+      (snap) => {
+        setStaffInvites(snap.docs.map((d) => ({ id: d.id, ...d.data() } as StaffInvite)));
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, 'staff_invites'),
+    );
+
+    const unsubAdmins = onSnapshot(
+      query(collection(db, 'admins'), limit(50)),
+      (snap) => {
+        setStaffMembers(snap.docs.map((d) => d.data() as StaffMarker));
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, 'admins'),
+    );
+
+    return () => {
+      unsubRes();
+      unsubInvites();
+      unsubAdmins();
+    };
+  }, [authReady, user, isAdmin]);
 
   useEffect(() => {
     if (!authReady || !user || polls.length === 0) {
@@ -573,19 +761,6 @@ export default function App() {
           detail: clampText(detail || '', 300),
           createdAt: serverTimestamp(),
         });
-        setActivityLogs((prev) => [
-          {
-            id,
-            visibility: 'rt32_public',
-            actorUid: user.uid,
-            actorName,
-            module,
-            action,
-            detail,
-            createdAt: new Date(),
-          },
-          ...prev,
-        ]);
       } catch (err) {
         try {
           handleFirestoreError(err, OperationType.CREATE, `activity_logs/${id}`);
@@ -604,6 +779,7 @@ export default function App() {
         pengumuman: announcements.length,
         kegiatan: activities.length,
         kas_rt: transactions.length,
+        penduduk_kk: residents.length,
         iuran: duesPayments.length,
         pengaduan: complaints.length,
         forum: forumPosts.length,
@@ -629,19 +805,6 @@ export default function App() {
           status: 'terverifikasi',
           createdAt: serverTimestamp(),
         });
-        setCloudBackups((prev) => [
-          {
-            id: backupId,
-            createdByUid: user.uid,
-            createdByName: actorName,
-            triggerMode: mode,
-            recordCounts: counts,
-            checksum,
-            status: 'terverifikasi',
-            createdAt: new Date(),
-          },
-          ...prev,
-        ]);
         await recordActivityLog('backup', `Backup cloud (${mode}) berhasil`, `Checksum: ${checksum}`);
         pushToast('Backup Cloud Berhasil', `Snapshot ${checksum} tersimpan aman.`, 'success');
       } catch (err) {
@@ -654,6 +817,7 @@ export default function App() {
       announcements.length,
       activities.length,
       transactions.length,
+      residents.length,
       duesPayments.length,
       complaints.length,
       forumPosts.length,
@@ -689,9 +853,10 @@ export default function App() {
   );
 
   const rtWhatsapp = useMemo(() => {
+    if (siteSettings.rtWhatsapp) return siteSettings.rtWhatsapp;
     const ketua = contacts.find((c) => c.category === 'pengurus_rt' && c.whatsapp);
     return ketua?.whatsapp || ketua?.phone || '081234567832';
-  }, [contacts]);
+  }, [siteSettings.rtWhatsapp, contacts]);
 
   const activePanicAlerts = useMemo(
     () => panicAlerts.filter((p) => p.status !== 'selesai'),
@@ -718,9 +883,74 @@ export default function App() {
     return `Terakhir: ${formatDateTimeID(cloudBackups[0].createdAt)}`;
   }, [cloudBackups]);
 
-  const handleGoogleLogin = async () => {
-    await signInWithPopup(auth, googleProvider);
-    pushToast('Berhasil Masuk', 'Selamat datang di portal WEB SMART RT 32.', 'success');
+  const activateStaffWithInvite = async (currentUser: User, code: string): Promise<boolean> => {
+    const emailLower = currentUser.email?.toLowerCase();
+    if (!emailLower || !currentUser.emailVerified) return false;
+    if (emailLower === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()) return true;
+
+    const invSnap = await getDoc(doc(db, 'staff_invites', emailLower));
+    if (!invSnap.exists()) {
+      throw new Error(
+        `Email ${emailLower} belum terdaftar sebagai Ketua RT, Sekretaris, atau Pengurus Divisi. Hubungi Super Admin (kricakrt32@gmail.com).`,
+      );
+    }
+    const invite = invSnap.data() as StaffInvite;
+    if (!invite.active) {
+      throw new Error('Otorisasi jabatan pengurus untuk email ini sedang dinonaktifkan oleh Super Admin.');
+    }
+    if (invite.accessCode && invite.accessCode !== code) {
+      throw new Error('Kode aktivasi jabatan tidak cocok. Minta kode yang benar dari Super Admin.');
+    }
+
+    const adminPayload: Record<string, unknown> = {
+      uid: currentUser.uid,
+      email: emailLower,
+      displayName: clampText(invite.displayName || currentUser.displayName || 'Pengurus RT 32', 80),
+      position: invite.position,
+      roleLabel: clampText(invite.roleLabel, 60),
+      division: clampText(invite.division, 60),
+      active: true,
+      assignedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (invite.accessCode) {
+      adminPayload.activationCode = code;
+    }
+
+    await setDoc(doc(db, 'admins', currentUser.uid), adminPayload);
+    // Update public profile role after /admins/{uid} exists
+    const userRef = doc(db, 'users', currentUser.uid);
+    const uSnap = await getDoc(userRef);
+    if (uSnap.exists()) {
+      await updateDoc(userRef, { role: 'pengurus', updatedAt: serverTimestamp() });
+    }
+    pushToast('Akses Pengurus Aktif', `Selamat bertugas sebagai ${invite.roleLabel}.`, 'success');
+    return true;
+  };
+
+  const handleGoogleLogin = async (mode: LoginMode, activationCode = '') => {
+    const cred = await signInWithPopup(auth, googleProvider);
+    const signedUser = cred.user;
+    if (signedUser.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase() && signedUser.emailVerified) {
+      pushToast(
+        'Super Admin & Bendahara Masuk',
+        'Akses penuh kendali seluruh portal RT 32 aktif.',
+        'success',
+      );
+      return;
+    }
+
+    if (mode === 'pengurus') {
+      await activateStaffWithInvite(signedUser, activationCode);
+      return;
+    }
+
+    pushToast('Berhasil Masuk', `Selamat datang di ${siteSettings.portalName}.`, 'success');
+  };
+
+  const handleActivateStaffRole = async (activationCode: string): Promise<boolean> => {
+    if (!user) return false;
+    return activateStaffWithInvite(user, activationCode);
   };
 
   const handleLogout = async () => {
@@ -855,10 +1085,21 @@ export default function App() {
         updatedAt: serverTimestamp(),
       });
     });
+    batch.set(doc(db, 'population_stats', 'rt32_summary'), {
+      ...DEFAULT_POPULATION_STATS,
+      updatedByName: clampText(profile?.displayName || 'Pengurus RT 32', 80),
+      updatedAt: serverTimestamp(),
+    });
+    if (isSuperAdmin) {
+      batch.set(doc(db, 'site_settings', 'rt32_config'), {
+        ...DEFAULT_SITE_SETTINGS,
+        updatedByName: clampText(profile?.displayName || 'Super Admin RT 32', 80),
+        updatedAt: serverTimestamp(),
+      });
+    }
 
     try {
       await batch.commit();
-      await loadPublicCollections();
       await recordActivityLog('pengumuman', 'Inisialisasi data awal portal RT 32', 'Data komunitas siap digunakan.');
       pushToast('Data RT 32 Siap', 'Data awal lingkungan berhasil disimpan ke Firestore.', 'success');
     } catch (err) {
@@ -866,6 +1107,13 @@ export default function App() {
     }
   };
 
+  // Helper: ensure starter doc exists in Firestore before updating/deleting it
+  const ensureStarterExists = async (collectionName: string, id: string): Promise<boolean> => {
+    const snap = await getDoc(doc(db, collectionName, id));
+    return snap.exists();
+  };
+
+  // --- ANNOUNCEMENTS CRUD ---
   const handleCreateAnnouncement = async (data: {
     title: string;
     content: string;
@@ -897,6 +1145,52 @@ export default function App() {
     }
   };
 
+  const handleUpdateAnnouncement = async (
+    id: string,
+    data: {
+      title: string;
+      content: string;
+      priority: AnnouncementPriority;
+      dispatchWhatsApp: boolean;
+    },
+  ): Promise<boolean> => {
+    if (!user || !isAdmin) return false;
+    try {
+      if (!(await ensureStarterExists('announcements', id))) {
+        await handleSeedInitialData();
+      }
+      await updateDoc(doc(db, 'announcements', id), {
+        title: clampText(data.title, 140),
+        content: clampText(data.content, 2000),
+        priority: data.priority,
+        whatsappDispatched: data.dispatchWhatsApp,
+        pushDispatched: true,
+        updatedAt: serverTimestamp(),
+      });
+      await recordActivityLog('pengumuman', `Memperbarui pengumuman: ${data.title}`);
+      pushToast('Pengumuman Diperbarui', data.title, 'success');
+      return true;
+    } catch (err) {
+      reportFirestoreFailure(err, OperationType.UPDATE, `announcements/${id}`, 'Gagal Memperbarui Pengumuman');
+      return false;
+    }
+  };
+
+  const handleDeleteAnnouncement = async (id: string) => {
+    if (!user || !isAdmin) return;
+    try {
+      if (!(await ensureStarterExists('announcements', id))) {
+        await handleSeedInitialData();
+      }
+      await deleteDoc(doc(db, 'announcements', id));
+      await recordActivityLog('pengumuman', 'Menghapus pengumuman RT 32');
+      pushToast('Pengumuman Dihapus', 'Data pengumuman dihapus secara real-time.', 'info');
+    } catch (err) {
+      reportFirestoreFailure(err, OperationType.DELETE, `announcements/${id}`, 'Gagal Menghapus Pengumuman');
+    }
+  };
+
+  // --- ACTIVITIES CRUD ---
   const handleCreateActivity = async (data: {
     title: string;
     description: string;
@@ -922,7 +1216,6 @@ export default function App() {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      await loadPublicCollections();
       await recordActivityLog('pengumuman', `Menjadwalkan kegiatan: ${data.title}`, `${data.eventDate} · ${data.location}`);
       pushToast('Kegiatan Ditambahkan', data.title, 'success');
       return true;
@@ -932,6 +1225,55 @@ export default function App() {
     }
   };
 
+  const handleUpdateActivity = async (
+    id: string,
+    data: {
+      title: string;
+      description: string;
+      location: string;
+      eventDate: string;
+      eventTime: string;
+      category: ActivityCategory;
+    },
+  ): Promise<boolean> => {
+    if (!user || !isAdmin) return false;
+    try {
+      if (!(await ensureStarterExists('activities', id))) {
+        await handleSeedInitialData();
+      }
+      await updateDoc(doc(db, 'activities', id), {
+        title: clampText(data.title, 120),
+        description: clampText(data.description, 1000),
+        location: clampText(data.location, 120),
+        eventDate: clampText(data.eventDate, 40),
+        eventTime: clampText(data.eventTime, 40),
+        category: data.category,
+        updatedAt: serverTimestamp(),
+      });
+      await recordActivityLog('pengumuman', `Memperbarui agenda: ${data.title}`);
+      pushToast('Agenda Diperbarui', data.title, 'success');
+      return true;
+    } catch (err) {
+      reportFirestoreFailure(err, OperationType.UPDATE, `activities/${id}`, 'Gagal Memperbarui Agenda');
+      return false;
+    }
+  };
+
+  const handleDeleteActivity = async (id: string) => {
+    if (!user || !isAdmin) return;
+    try {
+      if (!(await ensureStarterExists('activities', id))) {
+        await handleSeedInitialData();
+      }
+      await deleteDoc(doc(db, 'activities', id));
+      await recordActivityLog('pengumuman', 'Menghapus agenda kegiatan warga');
+      pushToast('Agenda Dihapus', 'Agenda kegiatan telah dihapus.', 'info');
+    } catch (err) {
+      reportFirestoreFailure(err, OperationType.DELETE, `activities/${id}`, 'Gagal Menghapus Agenda');
+    }
+  };
+
+  // --- EMERGENCY CONTACTS CRUD ---
   const handleCreateContact = async (data: {
     name: string;
     role: string;
@@ -953,7 +1295,6 @@ export default function App() {
         availableHours: clampText(data.availableHours, 60),
         createdAt: serverTimestamp(),
       });
-      await loadPublicCollections();
       pushToast('Kontak Darurat Ditambahkan', data.name, 'success');
       return true;
     } catch (err) {
@@ -962,6 +1303,52 @@ export default function App() {
     }
   };
 
+  const handleUpdateContact = async (
+    id: string,
+    data: {
+      name: string;
+      role: string;
+      category: ContactCategory;
+      phone: string;
+      whatsapp: string;
+      availableHours: string;
+    },
+  ): Promise<boolean> => {
+    if (!user || !isAdmin) return false;
+    try {
+      if (!(await ensureStarterExists('emergency_contacts', id))) {
+        await handleSeedInitialData();
+      }
+      await updateDoc(doc(db, 'emergency_contacts', id), {
+        name: clampText(data.name, 80),
+        role: clampText(data.role, 80),
+        category: data.category,
+        phone: clampText(data.phone, 24),
+        whatsapp: clampText(data.whatsapp, 24),
+        availableHours: clampText(data.availableHours, 60),
+      });
+      pushToast('Kontak Diperbarui', data.name, 'success');
+      return true;
+    } catch (err) {
+      reportFirestoreFailure(err, OperationType.UPDATE, `emergency_contacts/${id}`, 'Gagal Memperbarui Kontak');
+      return false;
+    }
+  };
+
+  const handleDeleteContact = async (id: string) => {
+    if (!user || !isAdmin) return;
+    try {
+      if (!(await ensureStarterExists('emergency_contacts', id))) {
+        await handleSeedInitialData();
+      }
+      await deleteDoc(doc(db, 'emergency_contacts', id));
+      pushToast('Kontak Dihapus', 'Kontak darurat telah dihapus.', 'info');
+    } catch (err) {
+      reportFirestoreFailure(err, OperationType.DELETE, `emergency_contacts/${id}`, 'Gagal Menghapus Kontak');
+    }
+  };
+
+  // --- DUES & CASH TRANSACTIONS CRUD ---
   const handleSubmitDuesPayment = async (data: {
     month: string;
     category: DuesCategory;
@@ -990,7 +1377,6 @@ export default function App() {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      await loadPrivateCollections();
       await recordActivityLog('iuran', `Pembayaran iuran ${data.month} (${data.method})`, `Ref: ${referenceCode}`);
       pushToast('Pembayaran Terkirim', `Kode referensi ${referenceCode} menunggu verifikasi.`, 'success');
       return referenceCode;
@@ -1030,7 +1416,6 @@ export default function App() {
 
     try {
       await batch.commit();
-      await Promise.all([loadPrivateCollections(), loadPublicCollections()]);
       await recordActivityLog(
         'kas',
         decision === 'verified' ? `Verifikasi iuran ${payment.referenceCode}` : `Menolak iuran ${payment.referenceCode}`,
@@ -1042,6 +1427,17 @@ export default function App() {
       );
     } catch (err) {
       reportFirestoreFailure(err, OperationType.UPDATE, `dues_payments/${payment.id}`, 'Gagal Verifikasi Iuran');
+    }
+  };
+
+  const handleDeleteDuesPayment = async (id: string) => {
+    if (!user || !isAdmin) return;
+    try {
+      await deleteDoc(doc(db, 'dues_payments', id));
+      await recordActivityLog('iuran', 'Menghapus catatan pembayaran iuran');
+      pushToast('Catatan Iuran Dihapus', 'Data pembayaran telah dihapus.', 'info');
+    } catch (err) {
+      reportFirestoreFailure(err, OperationType.DELETE, `dues_payments/${id}`, 'Gagal Menghapus Iuran');
     }
   };
 
@@ -1070,7 +1466,6 @@ export default function App() {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      await loadPublicCollections();
       await recordActivityLog('kas', `Mencatat ${data.type === 'income' ? 'pemasukan' : 'pengeluaran'}: ${data.title}`);
       pushToast('Kas Diperbarui', 'Transaksi tercatat di laporan real-time.', 'success');
       return true;
@@ -1080,6 +1475,55 @@ export default function App() {
     }
   };
 
+  const handleUpdateCashTransaction = async (
+    id: string,
+    data: {
+      type: CashType;
+      category: CashCategory;
+      title: string;
+      description: string;
+      amount: number;
+      month: string;
+    },
+  ): Promise<boolean> => {
+    if (!user || !isAdmin) return false;
+    try {
+      if (!(await ensureStarterExists('cash_transactions', id))) {
+        await handleSeedInitialData();
+      }
+      await updateDoc(doc(db, 'cash_transactions', id), {
+        type: data.type,
+        category: data.category,
+        title: clampText(data.title, 120),
+        description: clampText(data.description, 400),
+        amount: data.amount,
+        month: data.month,
+        updatedAt: serverTimestamp(),
+      });
+      await recordActivityLog('kas', `Memperbarui transaksi kas: ${data.title}`);
+      pushToast('Kas Diperbarui Real-Time', data.title, 'success');
+      return true;
+    } catch (err) {
+      reportFirestoreFailure(err, OperationType.UPDATE, `cash_transactions/${id}`, 'Gagal Mengubah Kas');
+      return false;
+    }
+  };
+
+  const handleDeleteCashTransaction = async (id: string) => {
+    if (!user || !isAdmin) return;
+    try {
+      if (!(await ensureStarterExists('cash_transactions', id))) {
+        await handleSeedInitialData();
+      }
+      await deleteDoc(doc(db, 'cash_transactions', id));
+      await recordActivityLog('kas', 'Menghapus transaksi kas RT');
+      pushToast('Transaksi Dihapus', 'Saldo kas RT langsung diperbarui real-time.', 'info');
+    } catch (err) {
+      reportFirestoreFailure(err, OperationType.DELETE, `cash_transactions/${id}`, 'Gagal Menghapus Kas');
+    }
+  };
+
+  // --- COMPLAINTS & PANIC CRUD ---
   const handleSubmitComplaint = async (data: {
     title: string;
     description: string;
@@ -1108,7 +1552,6 @@ export default function App() {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      await loadPrivateCollections();
       await recordActivityLog('pengaduan', `Mengirim pengaduan: ${data.title}`, data.location);
       pushToast('Pengaduan Diterima', 'Laporan lingkungan Anda telah masuk ke sistem RT 32.', 'success');
       return true;
@@ -1130,11 +1573,54 @@ export default function App() {
         adminResponse: clampText(adminResponse, 600),
         updatedAt: serverTimestamp(),
       });
-      await loadPrivateCollections();
       await recordActivityLog('pengaduan', `Memperbarui status pengaduan menjadi ${status}`);
       pushToast('Status Diperbarui', `Pengaduan kini berstatus ${status}.`, 'success');
     } catch (err) {
       reportFirestoreFailure(err, OperationType.UPDATE, `complaints/${complaintId}`, 'Gagal Memperbarui Pengaduan');
+    }
+  };
+
+  const handleEditComplaint = async (
+    complaintId: string,
+    data: {
+      title: string;
+      description: string;
+      category: ComplaintCategory;
+      location: string;
+      status: ComplaintStatus;
+      isPublic: boolean;
+      adminResponse: string;
+    },
+  ): Promise<boolean> => {
+    if (!user || !isAdmin) return false;
+    try {
+      await updateDoc(doc(db, 'complaints', complaintId), {
+        title: clampText(data.title, 140),
+        description: clampText(data.description, 1500),
+        category: data.category,
+        location: clampText(data.location, 120),
+        status: data.status,
+        isPublic: data.isPublic,
+        adminResponse: clampText(data.adminResponse, 600),
+        updatedAt: serverTimestamp(),
+      });
+      await recordActivityLog('pengaduan', `Mengedit pengaduan: ${data.title}`);
+      pushToast('Pengaduan Diperbarui', data.title, 'success');
+      return true;
+    } catch (err) {
+      reportFirestoreFailure(err, OperationType.UPDATE, `complaints/${complaintId}`, 'Gagal Mengedit Pengaduan');
+      return false;
+    }
+  };
+
+  const handleDeleteComplaint = async (complaintId: string) => {
+    if (!user || !isAdmin) return;
+    try {
+      await deleteDoc(doc(db, 'complaints', complaintId));
+      await recordActivityLog('pengaduan', 'Menghapus laporan pengaduan');
+      pushToast('Pengaduan Dihapus', 'Laporan pengaduan telah dihapus.', 'info');
+    } catch (err) {
+      reportFirestoreFailure(err, OperationType.DELETE, `complaints/${complaintId}`, 'Gagal Menghapus Pengaduan');
     }
   };
 
@@ -1211,20 +1697,17 @@ export default function App() {
     }
   };
 
-  const handleLoadReplies = async (postId: string) => {
+  const handleDeletePanic = async (alertId: string) => {
+    if (!user || !isAdmin) return;
     try {
-      const snap = await getDocs(
-        query(collection(db, 'forum_posts', postId, 'replies'), limit(50)),
-      );
-      const list = snap.docs
-        .map((d) => ({ id: d.id, ...d.data() } as ForumReply))
-        .sort((a, b) => toDateObj(a.createdAt).getTime() - toDateObj(b.createdAt).getTime());
-      setRepliesByPost((prev) => ({ ...prev, [postId]: list }));
+      await deleteDoc(doc(db, 'panic_alerts', alertId));
+      pushToast('Riwayat Darurat Dihapus', 'Catatan sinyal panik telah dihapus.', 'info');
     } catch (err) {
-      console.error('Gagal memuat balasan forum:', err);
+      reportFirestoreFailure(err, OperationType.DELETE, `panic_alerts/${alertId}`, 'Gagal Menghapus Sinyal Panik');
     }
   };
 
+  // --- FORUM & POLLS CRUD ---
   const handleCreatePost = async (data: {
     category: ForumCategory;
     title: string;
@@ -1248,13 +1731,57 @@ export default function App() {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      await loadPublicCollections();
       await recordActivityLog('forum', `Membuka topik forum: ${data.title}`);
       pushToast('Topik Terbit', 'Diskusi Anda telah dibuka untuk warga RT 32.', 'success');
       return true;
     } catch (err) {
       reportFirestoreFailure(err, OperationType.CREATE, `forum_posts/${id}`, 'Gagal Membuat Topik');
       return false;
+    }
+  };
+
+  const handleEditPost = async (
+    postId: string,
+    data: {
+      category: ForumCategory;
+      title: string;
+      content: string;
+      status: ForumStatus;
+    },
+  ): Promise<boolean> => {
+    if (!user || !isAdmin) return false;
+    try {
+      if (!(await ensureStarterExists('forum_posts', postId))) {
+        await handleSeedInitialData();
+      }
+      await updateDoc(doc(db, 'forum_posts', postId), {
+        category: data.category,
+        title: clampText(data.title, 160),
+        content: clampText(data.content, 2000),
+        status: data.status,
+        updatedAt: serverTimestamp(),
+      });
+      await recordActivityLog('forum', `Mengedit topik forum: ${data.title}`);
+      pushToast('Topik Diperbarui', data.title, 'success');
+      return true;
+    } catch (err) {
+      reportFirestoreFailure(err, OperationType.UPDATE, `forum_posts/${postId}`, 'Gagal Mengedit Topik');
+      return false;
+    }
+  };
+
+  const handleDeletePost = async (postId: string) => {
+    if (!user || !isAdmin) return;
+    try {
+      if (!(await ensureStarterExists('forum_posts', postId))) {
+        await handleSeedInitialData();
+      }
+      await deleteDoc(doc(db, 'forum_posts', postId));
+      if (expandedPostId === postId) setExpandedPostId(null);
+      await recordActivityLog('forum', 'Menghapus topik forum warga');
+      pushToast('Topik Dihapus', 'Diskusi forum telah dihapus.', 'info');
+    } catch (err) {
+      reportFirestoreFailure(err, OperationType.DELETE, `forum_posts/${postId}`, 'Gagal Menghapus Topik');
     }
   };
 
@@ -1289,12 +1816,35 @@ export default function App() {
 
     try {
       await batch.commit();
-      await Promise.all([handleLoadReplies(postId), loadPublicCollections()]);
       await recordActivityLog('forum', 'Membalas topik diskusi warga');
       return true;
     } catch (err) {
       reportFirestoreFailure(err, OperationType.WRITE, `forum_posts/${postId}/replies/${replyId}`, 'Gagal Mengirim Balasan');
       return false;
+    }
+  };
+
+  const handleEditReply = async (postId: string, replyId: string, content: string): Promise<boolean> => {
+    if (!user || !isSuperAdmin) return false;
+    try {
+      await updateDoc(doc(db, 'forum_posts', postId, 'replies', replyId), {
+        content: clampText(content, 1200),
+      });
+      pushToast('Balasan Diperbarui', 'Komentar forum telah diperbarui.', 'success');
+      return true;
+    } catch (err) {
+      reportFirestoreFailure(err, OperationType.UPDATE, `forum_posts/${postId}/replies/${replyId}`, 'Gagal Mengedit Balasan');
+      return false;
+    }
+  };
+
+  const handleDeleteReply = async (postId: string, replyId: string) => {
+    if (!user || !isAdmin) return;
+    try {
+      await deleteDoc(doc(db, 'forum_posts', postId, 'replies', replyId));
+      pushToast('Balasan Dihapus', 'Komentar telah dihapus.', 'info');
+    } catch (err) {
+      reportFirestoreFailure(err, OperationType.DELETE, `forum_posts/${postId}/replies/${replyId}`, 'Gagal Menghapus Balasan');
     }
   };
 
@@ -1305,7 +1855,6 @@ export default function App() {
         status,
         updatedAt: serverTimestamp(),
       });
-      await loadPublicCollections();
     } catch (err) {
       reportFirestoreFailure(err, OperationType.UPDATE, `forum_posts/${postId}`, 'Gagal Mengubah Status Topik');
     }
@@ -1340,13 +1889,56 @@ export default function App() {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      await loadPublicCollections();
       await recordActivityLog('voting', `Membuka voting baru: ${data.question}`);
       pushToast('Voting Dibuka', data.question, 'success');
       return true;
     } catch (err) {
       reportFirestoreFailure(err, OperationType.CREATE, `polls/${id}`, 'Gagal Membuat Voting');
       return false;
+    }
+  };
+
+  const handleEditPoll = async (
+    pollId: string,
+    data: {
+      question: string;
+      description: string;
+      deadline: string;
+      status: 'aktif' | 'ditutup';
+    },
+  ): Promise<boolean> => {
+    if (!user || !isAdmin) return false;
+    try {
+      if (!(await ensureStarterExists('polls', pollId))) {
+        await handleSeedInitialData();
+      }
+      await updateDoc(doc(db, 'polls', pollId), {
+        question: clampText(data.question, 200),
+        description: clampText(data.description, 600),
+        deadline: clampText(data.deadline, 40),
+        status: data.status,
+        updatedAt: serverTimestamp(),
+      });
+      await recordActivityLog('voting', `Mengedit voting: ${data.question}`);
+      pushToast('Voting Diperbarui', data.question, 'success');
+      return true;
+    } catch (err) {
+      reportFirestoreFailure(err, OperationType.UPDATE, `polls/${pollId}`, 'Gagal Mengedit Voting');
+      return false;
+    }
+  };
+
+  const handleDeletePoll = async (pollId: string) => {
+    if (!user || !isAdmin) return;
+    try {
+      if (!(await ensureStarterExists('polls', pollId))) {
+        await handleSeedInitialData();
+      }
+      await deleteDoc(doc(db, 'polls', pollId));
+      await recordActivityLog('voting', 'Menghapus voting warga');
+      pushToast('Voting Dihapus', 'Jajak pendapat telah dihapus.', 'info');
+    } catch (err) {
+      reportFirestoreFailure(err, OperationType.DELETE, `polls/${pollId}`, 'Gagal Menghapus Voting');
     }
   };
 
@@ -1385,7 +1977,6 @@ export default function App() {
     try {
       await batch.commit();
       setUserVotes((prev) => ({ ...prev, [poll.id]: optionId }));
-      await loadPublicCollections();
       await recordActivityLog('voting', `Memberikan suara pada: ${poll.question}`);
       pushToast('Suara Tercatat', 'Terima kasih telah berpartisipasi dalam keputusan warga.', 'success');
     } catch (err) {
@@ -1400,12 +1991,12 @@ export default function App() {
         status: nextStatus,
         updatedAt: serverTimestamp(),
       });
-      await loadPublicCollections();
     } catch (err) {
       reportFirestoreFailure(err, OperationType.UPDATE, `polls/${pollId}`, 'Gagal Mengubah Status Voting');
     }
   };
 
+  // --- GUESTBOOK CRUD ---
   const handleGuestCheckIn = async (data: {
     visitorName: string;
     originOrIdentity: string;
@@ -1429,7 +2020,6 @@ export default function App() {
         checkInAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      await loadPrivateCollections();
       await recordActivityLog('buku_tamu', `Tamu masuk: ${data.visitorName}`, `Tujuan: ${data.hostBlock}`);
       pushToast('Tamu Tercatat', `${data.visitorName} tercatat berkunjung ke ${data.hostBlock}.`, 'success');
       return true;
@@ -1447,7 +2037,6 @@ export default function App() {
         checkOutAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      await loadPrivateCollections();
       await recordActivityLog('buku_tamu', 'Tamu dicatat keluar (check-out)');
       pushToast('Kunjungan Selesai', 'Status tamu telah diperbarui.', 'info');
     } catch (err) {
@@ -1455,10 +2044,409 @@ export default function App() {
     }
   };
 
+  const handleUpdateGuestEntry = async (
+    entryId: string,
+    data: {
+      visitorName: string;
+      originOrIdentity: string;
+      hostName: string;
+      hostBlock: string;
+      purpose: string;
+      vehiclePlate: string;
+      status: 'berkunjung' | 'selesai';
+    },
+  ): Promise<boolean> => {
+    if (!user || !isAdmin) return false;
+    try {
+      await updateDoc(doc(db, 'guestbook_entries', entryId), {
+        visitorName: clampText(data.visitorName, 100),
+        originOrIdentity: clampText(data.originOrIdentity, 120),
+        hostName: clampText(data.hostName, 80),
+        hostBlock: clampText(data.hostBlock, 32),
+        purpose: clampText(data.purpose, 200),
+        vehiclePlate: clampText(data.vehiclePlate, 20),
+        status: data.status,
+        updatedAt: serverTimestamp(),
+      });
+      await recordActivityLog('buku_tamu', `Mengedit catatan tamu: ${data.visitorName}`);
+      pushToast('Catatan Tamu Diperbarui', data.visitorName, 'success');
+      return true;
+    } catch (err) {
+      reportFirestoreFailure(err, OperationType.UPDATE, `guestbook_entries/${entryId}`, 'Gagal Mengedit Tamu');
+      return false;
+    }
+  };
+
+  const handleDeleteGuestEntry = async (entryId: string) => {
+    if (!user || !isAdmin) return;
+    try {
+      await deleteDoc(doc(db, 'guestbook_entries', entryId));
+      await recordActivityLog('buku_tamu', 'Menghapus catatan buku tamu');
+      pushToast('Catatan Tamu Dihapus', 'Entri buku tamu telah dihapus.', 'info');
+    } catch (err) {
+      reportFirestoreFailure(err, OperationType.DELETE, `guestbook_entries/${entryId}`, 'Gagal Menghapus Tamu');
+    }
+  };
+
+  // --- REAL-TIME KEPENDUDUKAN (PENAMBAHAN & PENGURANGAN) ---
+  const computeAndAttachStats = (
+    batch: ReturnType<typeof writeBatch>,
+    nextResidents: ResidentRecord[],
+    addedDelta: number,
+    removedDelta: number,
+    note: string,
+  ) => {
+    const active = nextResidents.filter((r) => r.status === 'aktif');
+    const totalActiveResidents = active.reduce((s, r) => s + r.familyMembersCount, 0);
+    const totalHouseholds = active.length;
+    const prevAdded = populationStats.totalAdded || 0;
+    const prevRemoved = populationStats.totalRemoved || 0;
+
+    batch.set(doc(db, 'population_stats', 'rt32_summary'), {
+      visibility: 'rt32_public',
+      totalActiveResidents,
+      totalHouseholds,
+      totalAdded: Math.max(0, prevAdded + addedDelta),
+      totalRemoved: Math.max(0, prevRemoved + removedDelta),
+      lastActionNote: clampText(note, 200),
+      updatedByName: clampText(profile?.displayName || user?.displayName || 'Pengurus RT 32', 80),
+      updatedAt: serverTimestamp(),
+    });
+  };
+
+  const handleAddOrUpdateResident = async (
+    data: {
+      fullName: string;
+      houseBlock: string;
+      kkNumber: string;
+      residentType: ResidentType;
+      status: ResidentStatus;
+      familyMembersCount: number;
+      phone: string;
+      notes: string;
+      changeType: ResidentChangeType;
+    },
+    editingId?: string | null,
+  ): Promise<boolean> => {
+    if (!user || !isAdmin) return false;
+    const recordedByName = clampText(profile?.displayName || user.displayName || 'Pengurus RT 32', 80);
+    const batch = writeBatch(db);
+
+    if (editingId) {
+      const prev = residents.find((r) => r.id === editingId);
+      const prevCount = prev?.status === 'aktif' ? prev.familyMembersCount : 0;
+      const nextCount = data.status === 'aktif' ? data.familyMembersCount : 0;
+      const diff = nextCount - prevCount;
+
+      batch.update(doc(db, 'residents', editingId), {
+        fullName: clampText(data.fullName, 100),
+        houseBlock: clampText(data.houseBlock, 32),
+        kkNumber: clampText(data.kkNumber, 32),
+        residentType: data.residentType,
+        status: data.status,
+        familyMembersCount: data.familyMembersCount,
+        phone: clampText(data.phone, 24),
+        notes: clampText(data.notes, 300),
+        changeType: data.changeType,
+        recordedByUid: user.uid,
+        recordedByName,
+        updatedAt: serverTimestamp(),
+      });
+
+      const updatedRecord: ResidentRecord = {
+        id: editingId,
+        fullName: data.fullName,
+        houseBlock: data.houseBlock,
+        kkNumber: data.kkNumber,
+        residentType: data.residentType,
+        status: data.status,
+        familyMembersCount: data.familyMembersCount,
+        phone: data.phone,
+        notes: data.notes,
+        changeType: data.changeType,
+        recordedByUid: user.uid,
+        recordedByName,
+      };
+      const nextList = residents.map((r) => (r.id === editingId ? updatedRecord : r));
+      computeAndAttachStats(
+        batch,
+        nextList,
+        diff > 0 ? diff : 0,
+        diff < 0 ? Math.abs(diff) : 0,
+        `Pembaruan: ${data.fullName} (${data.houseBlock})`,
+      );
+
+      try {
+        await batch.commit();
+        await recordActivityLog('kependudukan', `Memperbarui penduduk: ${data.fullName} (${data.houseBlock})`, `${data.familyMembersCount} jiwa · ${data.status}`);
+        pushToast('Data Penduduk Diperbarui', 'Statistik penduduk RT 32 langsung tersinkron.', 'success');
+        return true;
+      } catch (err) {
+        reportFirestoreFailure(err, OperationType.UPDATE, `residents/${editingId}`, 'Gagal Memperbarui Penduduk');
+        return false;
+      }
+    } else {
+      const id = generateSafeId('res');
+      const newRecord: ResidentRecord = {
+        id,
+        fullName: clampText(data.fullName, 100),
+        houseBlock: clampText(data.houseBlock, 32),
+        kkNumber: clampText(data.kkNumber, 32),
+        residentType: data.residentType,
+        status: data.status,
+        familyMembersCount: data.familyMembersCount,
+        phone: clampText(data.phone, 24),
+        notes: clampText(data.notes, 300),
+        changeType: data.status === 'aktif' ? 'penambahan' : 'pengurangan',
+        recordedByUid: user.uid,
+        recordedByName,
+      };
+      batch.set(doc(db, 'residents', id), {
+        fullName: newRecord.fullName,
+        houseBlock: newRecord.houseBlock,
+        kkNumber: newRecord.kkNumber,
+        residentType: newRecord.residentType,
+        status: newRecord.status,
+        familyMembersCount: newRecord.familyMembersCount,
+        phone: newRecord.phone,
+        notes: newRecord.notes,
+        changeType: newRecord.changeType,
+        recordedByUid: user.uid,
+        recordedByName,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      const nextList = [...residents, newRecord];
+      computeAndAttachStats(
+        batch,
+        nextList,
+        data.status === 'aktif' ? data.familyMembersCount : 0,
+        data.status !== 'aktif' ? data.familyMembersCount : 0,
+        `Penambahan: ${data.fullName} (+${data.familyMembersCount} jiwa)`,
+      );
+
+      try {
+        await batch.commit();
+        await recordActivityLog('kependudukan', `Penambahan penduduk: ${data.fullName} (${data.houseBlock})`, `+${data.familyMembersCount} jiwa`);
+        pushToast('Penduduk Ditambahkan', `${data.fullName} (+${data.familyMembersCount} jiwa) tercatat real-time.`, 'success');
+        return true;
+      } catch (err) {
+        reportFirestoreFailure(err, OperationType.CREATE, `residents/${id}`, 'Gagal Menambah Penduduk');
+        return false;
+      }
+    }
+  };
+
+  const handleQuickMutateResident = async (
+    resident: ResidentRecord,
+    action: 'add_member' | 'remove_member' | 'mark_moved' | 'reactivate',
+  ) => {
+    if (!user || !isAdmin) return;
+    const batch = writeBatch(db);
+    let nextCount = resident.familyMembersCount;
+    let nextStatus = resident.status;
+    let nextChange: ResidentChangeType = resident.changeType;
+    let addedDelta = 0;
+    let removedDelta = 0;
+    let note = '';
+
+    if (action === 'add_member') {
+      nextCount = Math.min(30, resident.familyMembersCount + 1);
+      addedDelta = 1;
+      nextChange = 'penambahan';
+      note = `Penambahan +1 jiwa di ${resident.houseBlock} (${resident.fullName})`;
+    } else if (action === 'remove_member') {
+      nextCount = Math.max(1, resident.familyMembersCount - 1);
+      removedDelta = 1;
+      nextChange = 'pengurangan';
+      note = `Pengurangan -1 jiwa di ${resident.houseBlock} (${resident.fullName})`;
+    } else if (action === 'mark_moved') {
+      nextStatus = 'pindah';
+      nextChange = 'pengurangan';
+      removedDelta = resident.familyMembersCount;
+      note = `Pindah keluar: ${resident.fullName} (-${resident.familyMembersCount} jiwa)`;
+    } else if (action === 'reactivate') {
+      nextStatus = 'aktif';
+      nextChange = 'penambahan';
+      addedDelta = resident.familyMembersCount;
+      note = `Aktif kembali: ${resident.fullName} (+${resident.familyMembersCount} jiwa)`;
+    }
+
+    batch.update(doc(db, 'residents', resident.id), {
+      familyMembersCount: nextCount,
+      status: nextStatus,
+      changeType: nextChange,
+      updatedAt: serverTimestamp(),
+    });
+
+    const nextList = residents.map((r) =>
+      r.id === resident.id
+        ? { ...r, familyMembersCount: nextCount, status: nextStatus, changeType: nextChange }
+        : r,
+    );
+    computeAndAttachStats(batch, nextList, addedDelta, removedDelta, note);
+
+    try {
+      await batch.commit();
+      await recordActivityLog('kependudukan', note);
+      pushToast('Mutasi Penduduk Real-Time', note, 'success');
+    } catch (err) {
+      reportFirestoreFailure(err, OperationType.UPDATE, `residents/${resident.id}`, 'Gagal Mutasi Penduduk');
+    }
+  };
+
+  const handleDeleteResident = async (resident: ResidentRecord) => {
+    if (!user || !isCoreLeadership) return;
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'residents', resident.id));
+    const nextList = residents.filter((r) => r.id !== resident.id);
+    const removedDelta = resident.status === 'aktif' ? resident.familyMembersCount : 0;
+    const note = `Penghapusan data: ${resident.fullName} (${resident.houseBlock})`;
+    computeAndAttachStats(batch, nextList, 0, removedDelta, note);
+
+    try {
+      await batch.commit();
+      await recordActivityLog('kependudukan', note);
+      pushToast('Data Penduduk Dihapus', `${resident.fullName} dihapus secara real-time.`, 'info');
+    } catch (err) {
+      reportFirestoreFailure(err, OperationType.DELETE, `residents/${resident.id}`, 'Gagal Menghapus Penduduk');
+    }
+  };
+
+  // --- STAFF INVITES & ADMIN MANAGEMENT (SUPER ADMIN) ---
+  const handleSaveStaffInvite = async (data: {
+    email: string;
+    displayName: string;
+    houseBlock: string;
+    position: Exclude<StaffPosition, 'super_admin'>;
+    roleLabel: string;
+    division: string;
+    accessCode: string;
+    active: boolean;
+  }): Promise<boolean> => {
+    if (!user || !isSuperAdmin) return false;
+    const emailId = data.email.trim().toLowerCase();
+    try {
+      const ref = doc(db, 'staff_invites', emailId);
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        await updateDoc(ref, {
+          displayName: clampText(data.displayName, 80),
+          houseBlock: clampText(data.houseBlock, 32),
+          position: data.position,
+          roleLabel: clampText(data.roleLabel, 60),
+          division: clampText(data.division, 60),
+          accessCode: clampText(data.accessCode, 32),
+          active: data.active,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(ref, {
+          email: emailId,
+          displayName: clampText(data.displayName, 80),
+          houseBlock: clampText(data.houseBlock, 32),
+          position: data.position,
+          roleLabel: clampText(data.roleLabel, 60),
+          division: clampText(data.division, 60),
+          accessCode: clampText(data.accessCode, 32),
+          active: data.active,
+          assignedByUid: user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await recordActivityLog('pengaturan', `Menetapkan login khusus ${data.roleLabel}`, emailId);
+      pushToast('Akun Pengurus Disimpan', `${data.displayName} (${data.roleLabel}) siap login.`, 'success');
+      return true;
+    } catch (err) {
+      reportFirestoreFailure(err, OperationType.WRITE, `staff_invites/${emailId}`, 'Gagal Menyimpan Otorisasi');
+      return false;
+    }
+  };
+
+  const handleToggleStaffInvite = async (invite: StaffInvite) => {
+    if (!user || !isSuperAdmin) return;
+    try {
+      await updateDoc(doc(db, 'staff_invites', invite.id), {
+        active: !invite.active,
+        updatedAt: serverTimestamp(),
+      });
+      pushToast('Status Diperbarui', `${invite.email} kini ${!invite.active ? 'Aktif' : 'Nonaktif'}.`, 'info');
+    } catch (err) {
+      reportFirestoreFailure(err, OperationType.UPDATE, `staff_invites/${invite.id}`, 'Gagal Mengubah Status');
+    }
+  };
+
+  const handleDeleteStaffInvite = async (invite: StaffInvite) => {
+    if (!user || !isSuperAdmin) return;
+    try {
+      await deleteDoc(doc(db, 'staff_invites', invite.id));
+      pushToast('Otorisasi Dihapus', `${invite.email} dihapus dari daftar pengurus.`, 'info');
+    } catch (err) {
+      reportFirestoreFailure(err, OperationType.DELETE, `staff_invites/${invite.id}`, 'Gagal Menghapus Otorisasi');
+    }
+  };
+
+  const handleToggleStaffMember = async (member: StaffMarker) => {
+    if (!user || !isSuperAdmin) return;
+    try {
+      await updateDoc(doc(db, 'admins', member.uid), {
+        active: !member.active,
+        updatedAt: serverTimestamp(),
+      });
+      pushToast('Hak Akses Diperbarui', `${member.displayName} kini ${!member.active ? 'Aktif' : 'Dibekukan'}.`, 'info');
+    } catch (err) {
+      reportFirestoreFailure(err, OperationType.UPDATE, `admins/${member.uid}`, 'Gagal Mengubah Akses Pengurus');
+    }
+  };
+
+  const handleRevokeStaffMember = async (member: StaffMarker) => {
+    if (!user || !isSuperAdmin) return;
+    try {
+      await deleteDoc(doc(db, 'admins', member.uid));
+      pushToast('Akses Dicabut', `${member.displayName} dikembalikan menjadi Warga biasa.`, 'info');
+    } catch (err) {
+      reportFirestoreFailure(err, OperationType.DELETE, `admins/${member.uid}`, 'Gagal Mencabut Akses');
+    }
+  };
+
+  // --- SITE SETTINGS (SUPER ADMIN ONLY) ---
+  const handleSaveSiteSettings = async (
+    data: Omit<SiteSettings, 'visibility' | 'updatedByName' | 'updatedAt'>,
+  ): Promise<boolean> => {
+    if (!user || !isSuperAdmin) return false;
+    try {
+      await setDoc(doc(db, 'site_settings', 'rt32_config'), {
+        visibility: 'rt32_public',
+        portalName: clampText(data.portalName, 60),
+        portalTagline: clampText(data.portalTagline, 120),
+        heroTitle: clampText(data.heroTitle, 160),
+        heroSubtitle: clampText(data.heroSubtitle, 400),
+        rtWhatsapp: clampText(data.rtWhatsapp || '', 24),
+        qrisNmid: clampText(data.qrisNmid || '', 60),
+        vaBri: clampText(data.vaBri || '', 40),
+        vaBca: clampText(data.vaBca || '', 40),
+        bankAccountName: clampText(data.bankAccountName, 80),
+        duesRates: data.duesRates,
+        updatedByName: clampText(profile?.displayName || 'Super Admin RT 32', 80),
+        updatedAt: serverTimestamp(),
+      });
+      await recordActivityLog('pengaturan', 'Super Admin memperbarui konfigurasi portal web secara real-time');
+      pushToast('Pengaturan Portal Diterapkan', 'Semua halaman langsung diperbarui real-time.', 'success');
+      return true;
+    } catch (err) {
+      reportFirestoreFailure(err, OperationType.WRITE, 'site_settings/rt32_config', 'Gagal Menyimpan Pengaturan');
+      return false;
+    }
+  };
+
   const handleDownloadJsonArchive = () => {
     const archive = {
       exportedAt: new Date().toISOString(),
-      neighborhood: 'RT 32',
+      neighborhood: siteSettings.portalName,
+      populationStats,
+      residents: isAdmin ? residents : [],
       announcements,
       activities,
       contacts,
@@ -1494,6 +2482,11 @@ export default function App() {
 
   const residentName = profile?.displayName || user?.displayName || 'Warga RT 32';
   const houseBlock = profile?.houseBlock || 'Blok A-01';
+  const floatingBadgeText = isSuperAdmin
+    ? `Super Admin · ${residentName}`
+    : staffMarker?.active
+      ? `${staffMarker.roleLabel} · ${residentName}`
+      : residentName;
 
   return (
     <div className="min-h-screen bg-[#F6F7F9] dark:bg-[#070B12] text-slate-900 dark:text-slate-100 flex flex-col">
@@ -1517,7 +2510,7 @@ export default function App() {
             }}
             className="font-editorial text-base sm:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-50 whitespace-nowrap shrink-0 leading-none"
           >
-            WEB SMART RT 32
+            {siteSettings.portalName}
           </a>
         </div>
 
@@ -1527,9 +2520,9 @@ export default function App() {
             [
               ['beranda', 'Beranda'],
               ['keuangan', 'Keuangan'],
+              ['kependudukan', 'Penduduk'],
               ['layanan', 'Pengaduan'],
               ['forum', 'Forum'],
-              ['riwayat', 'Riwayat'],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -1666,7 +2659,10 @@ export default function App() {
           {activeTab === 'beranda' && (
             <HomeView
               isAdmin={isAdmin}
+              isSuperAdmin={isSuperAdmin}
               isSignedIn={Boolean(user)}
+              siteSettings={siteSettings}
+              populationStats={populationStats}
               netCashBalance={netCashBalance}
               announcements={announcements}
               activities={activities}
@@ -1680,9 +2676,16 @@ export default function App() {
               onNavigate={setActiveTab}
               onOpenPanic={() => setPanicOpen(true)}
               onCreateAnnouncement={handleCreateAnnouncement}
+              onUpdateAnnouncement={handleUpdateAnnouncement}
+              onDeleteAnnouncement={handleDeleteAnnouncement}
               onCreateActivity={handleCreateActivity}
+              onUpdateActivity={handleUpdateActivity}
+              onDeleteActivity={handleDeleteActivity}
               onCreateContact={handleCreateContact}
+              onUpdateContact={handleUpdateContact}
+              onDeleteContact={handleDeleteContact}
               onResolvePanic={handleResolvePanic}
+              onDeletePanic={handleDeletePanic}
               onSeedInitialData={handleSeedInitialData}
               needsSeeding={!hasFirestorePublicData}
             />
@@ -1691,7 +2694,9 @@ export default function App() {
           {activeTab === 'keuangan' && (
             <FinanceView
               isAdmin={isAdmin}
+              isSuperAdmin={isSuperAdmin}
               isSignedIn={Boolean(user)}
+              siteSettings={siteSettings}
               onRequireLogin={() => setAuthModalOpen(true)}
               rtWhatsapp={rtWhatsapp}
               residentName={residentName}
@@ -1700,7 +2705,35 @@ export default function App() {
               transactions={transactions}
               onSubmitDuesPayment={handleSubmitDuesPayment}
               onVerifyDuesPayment={handleVerifyDuesPayment}
+              onDeleteDuesPayment={handleDeleteDuesPayment}
               onAddCashTransaction={handleAddCashTransaction}
+              onUpdateCashTransaction={handleUpdateCashTransaction}
+              onDeleteCashTransaction={handleDeleteCashTransaction}
+            />
+          )}
+
+          {activeTab === 'kependudukan' && (
+            <ResidentsStaffView
+              isSignedIn={Boolean(user)}
+              isAdmin={isAdmin}
+              isSuperAdmin={isSuperAdmin}
+              isCoreLeadership={isCoreLeadership}
+              staffMarker={staffMarker}
+              onRequireLogin={() => setAuthModalOpen(true)}
+              populationStats={populationStats}
+              residents={residents}
+              staffInvites={staffInvites}
+              staffMembers={staffMembers}
+              siteSettings={siteSettings}
+              onAddOrUpdateResident={handleAddOrUpdateResident}
+              onQuickMutateResident={handleQuickMutateResident}
+              onDeleteResident={handleDeleteResident}
+              onSaveStaffInvite={handleSaveStaffInvite}
+              onToggleStaffInvite={handleToggleStaffInvite}
+              onDeleteStaffInvite={handleDeleteStaffInvite}
+              onToggleStaffMember={handleToggleStaffMember}
+              onRevokeStaffMember={handleRevokeStaffMember}
+              onSaveSiteSettings={handleSaveSiteSettings}
             />
           )}
 
@@ -1714,6 +2747,9 @@ export default function App() {
               panicAlerts={panicAlerts}
               onSubmitComplaint={handleSubmitComplaint}
               onUpdateComplaint={handleUpdateComplaint}
+              onEditComplaint={handleEditComplaint}
+              onDeleteComplaint={handleDeleteComplaint}
+              onDeletePanicAlert={handleDeletePanic}
               onEscalateToPoll={handleEscalateComplaintToPoll}
               onRecordRepairExpense={handleRecordRepairExpense}
               onOpenPanic={() => setPanicOpen(true)}
@@ -1723,18 +2759,25 @@ export default function App() {
           {activeTab === 'forum' && (
             <ForumVotingView
               isAdmin={isAdmin}
+              isSuperAdmin={isSuperAdmin}
               isSignedIn={Boolean(user)}
               onRequireLogin={() => setAuthModalOpen(true)}
               forumPosts={forumPosts}
               repliesByPost={repliesByPost}
               polls={polls}
               userVotes={userVotes}
-              onLoadReplies={handleLoadReplies}
+              onExpandedPostChange={setExpandedPostId}
               onCreatePost={handleCreatePost}
+              onEditPost={handleEditPost}
+              onDeletePost={handleDeletePost}
               onCreateReply={handleCreateReply}
+              onEditReply={handleEditReply}
+              onDeleteReply={handleDeleteReply}
               onUpdatePostStatus={handleUpdatePostStatus}
               onPromotePostToPoll={handlePromotePostToPoll}
               onCreatePoll={handleCreatePoll}
+              onEditPoll={handleEditPoll}
+              onDeletePoll={handleDeletePoll}
               onCastVote={handleCastVote}
               onTogglePollStatus={handleTogglePollStatus}
             />
@@ -1742,12 +2785,15 @@ export default function App() {
 
           {activeTab === 'buku_tamu' && (
             <GuestbookView
+              isAdmin={isAdmin}
               isSignedIn={Boolean(user)}
               onRequireLogin={() => setAuthModalOpen(true)}
               rtWhatsapp={rtWhatsapp}
               entries={guestbookEntries}
               onCheckIn={handleGuestCheckIn}
               onCheckOut={handleGuestCheckOut}
+              onUpdateEntry={handleUpdateGuestEntry}
+              onDeleteEntry={handleDeleteGuestEntry}
             />
           )}
 
@@ -1770,7 +2816,7 @@ export default function App() {
       <footer className="border-t border-slate-200/90 dark:border-slate-800/80 bg-white dark:bg-[#0D131F] px-4 sm:px-6 py-4 text-xs text-slate-500 dark:text-slate-400">
         <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left leading-relaxed">
           <span>
-            <strong className="font-semibold text-slate-700 dark:text-slate-200">WEB SMART RT 32</strong> · Portal Terpadu Layanan Warga &amp; Keuangan Transparan
+            <strong className="font-semibold text-slate-700 dark:text-slate-200">{siteSettings.portalName}</strong> · Portal Terpadu Layanan Warga, Kependudukan &amp; Kas Real-Time
           </span>
           <span>Laporan PDF &amp; Excel · Pencadangan Cloud Otomatis</span>
         </div>
@@ -1785,12 +2831,12 @@ export default function App() {
         {user ? (
           <>
             <UserCheck className="w-4 h-4 text-amber-300 shrink-0" />
-            <span className="max-w-[150px] truncate">{residentName}</span>
+            <span className="max-w-[200px] truncate">{floatingBadgeText}</span>
           </>
         ) : (
           <>
             <LogIn className="w-4 h-4 text-amber-300 shrink-0" />
-            <span>Log In Warga</span>
+            <span>Log In Warga / Pengurus</span>
           </>
         )}
       </button>
@@ -1823,7 +2869,12 @@ export default function App() {
         profile={profile}
         privateInfo={privateInfo}
         isAdmin={isAdmin}
+        isSuperAdmin={isSuperAdmin}
+        staffMarker={staffMarker}
+        pendingInvite={pendingInvite}
+        portalName={siteSettings.portalName}
         onGoogleLogin={handleGoogleLogin}
+        onActivateStaffRole={handleActivateStaffRole}
         onLogout={handleLogout}
         onSaveProfile={handleSaveProfile}
       />
@@ -1832,10 +2883,12 @@ export default function App() {
         isOpen={searchOpen}
         onClose={() => setSearchOpen(false)}
         onNavigate={setActiveTab}
+        isAdmin={isAdmin}
         announcements={announcements}
         activities={activities}
         contacts={contacts}
         transactions={transactions}
+        residents={residents}
         complaints={complaints}
         forumPosts={forumPosts}
         polls={polls}

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { MessageCircle, Send, ShieldAlert, Vote, Wallet } from 'lucide-react';
+import { MessageCircle, Pencil, Send, ShieldAlert, Trash2, Vote, Wallet } from 'lucide-react';
 import type { Complaint, ComplaintCategory, ComplaintStatus, PanicAlert } from '../types';
 import { buildWhatsAppLink, formatDateTimeID } from '../utils/format';
 
@@ -23,6 +23,20 @@ interface ComplaintsViewProps {
     status: ComplaintStatus,
     adminResponse: string,
   ) => Promise<void>;
+  onEditComplaint: (
+    complaintId: string,
+    data: {
+      title: string;
+      description: string;
+      category: ComplaintCategory;
+      location: string;
+      status: ComplaintStatus;
+      isPublic: boolean;
+      adminResponse: string;
+    },
+  ) => Promise<boolean>;
+  onDeleteComplaint: (complaintId: string) => Promise<void>;
+  onDeletePanicAlert: (alertId: string) => Promise<void>;
   onEscalateToPoll: (complaint: Complaint) => Promise<void>;
   onRecordRepairExpense: (complaint: Complaint, amount: number) => Promise<void>;
   onOpenPanic: () => void;
@@ -51,6 +65,9 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
   panicAlerts,
   onSubmitComplaint,
   onUpdateComplaint,
+  onEditComplaint,
+  onDeleteComplaint,
+  onDeletePanicAlert,
   onEscalateToPoll,
   onRecordRepairExpense,
   onOpenPanic,
@@ -68,6 +85,14 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
   const [responseDrafts, setResponseDrafts] = useState<Record<string, string>>({});
   const [repairAmounts, setRepairAmounts] = useState<Record<string, string>>({});
   const [activeRepairId, setActiveRepairId] = useState<string | null>(null);
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDesc, setEditDesc] = useState('');
+  const [editLoc, setEditLoc] = useState('');
+  const [editCat, setEditCat] = useState<ComplaintCategory>('infrastruktur');
+  const [editStatus, setEditStatus] = useState<ComplaintStatus>('baru');
+  const [editPublic, setEditPublic] = useState(true);
 
   const filtered = complaints.filter(
     (c) => statusFilter === 'all' || c.status === statusFilter,
@@ -101,6 +126,30 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
     } finally {
       setBusy(false);
     }
+  };
+
+  const startEdit = (c: Complaint) => {
+    setEditingId(c.id);
+    setEditTitle(c.title);
+    setEditDesc(c.description);
+    setEditLoc(c.location);
+    setEditCat(c.category);
+    setEditStatus(c.status);
+    setEditPublic(c.isPublic);
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent, item: Complaint) => {
+    e.preventDefault();
+    const ok = await onEditComplaint(item.id, {
+      title: editTitle,
+      description: editDesc,
+      category: editCat,
+      location: editLoc,
+      status: editStatus,
+      isPublic: editPublic,
+      adminResponse: responseDrafts[item.id] ?? item.adminResponse ?? '',
+    });
+    if (ok) setEditingId(null);
   };
 
   return (
@@ -312,25 +361,128 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
                       <span aria-hidden="true">·</span>
                       <span className="font-mono-num whitespace-nowrap">{formatDateTimeID(item.createdAt)}</span>
                     </div>
-                    <span
-                      className={`text-xs font-semibold whitespace-nowrap shrink-0 ${
-                        item.status === 'selesai'
-                          ? 'text-emerald-700 dark:text-emerald-400'
-                          : item.status === 'diproses'
-                            ? 'text-amber-600 dark:text-amber-400'
-                            : 'text-red-600 dark:text-red-400'
-                      }`}
-                    >
-                      {STATUS_LABELS[item.status]}
-                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span
+                        className={`text-xs font-semibold whitespace-nowrap ${
+                          item.status === 'selesai'
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : item.status === 'diproses'
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-red-600 dark:text-red-400'
+                        }`}
+                      >
+                        {STATUS_LABELS[item.status]}
+                      </span>
+                      {isAdmin && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => (editingId === item.id ? setEditingId(null) : startEdit(item))}
+                            title="Edit Pengaduan"
+                            className="p-1 rounded text-slate-400 hover:text-emerald-700 dark:hover:text-emerald-400"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteComplaint(item.id)}
+                            title="Hapus Pengaduan"
+                            className="p-1 rounded text-slate-400 hover:text-red-600 dark:hover:text-red-400"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
 
-                  <h3 className="text-base font-semibold text-slate-900 dark:text-slate-50">
-                    {item.title}
-                  </h3>
-                  <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                    {item.description}
-                  </p>
+                  {editingId === item.id ? (
+                    <form
+                      onSubmit={(e) => handleSaveEdit(e, item)}
+                      className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2.5"
+                    >
+                      <input
+                        type="text"
+                        required
+                        minLength={3}
+                        maxLength={140}
+                        value={editTitle}
+                        onChange={(e) => setEditTitle(e.target.value)}
+                        className="w-full px-3 py-1.5 text-sm rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                      />
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <select
+                          value={editCat}
+                          onChange={(e) => setEditCat(e.target.value as ComplaintCategory)}
+                          className="px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                        >
+                          {Object.entries(CAT_LABELS).map(([k, lbl]) => (
+                            <option key={k} value={k}>
+                              {lbl}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="text"
+                          required
+                          value={editLoc}
+                          onChange={(e) => setEditLoc(e.target.value)}
+                          className="px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                        />
+                        <select
+                          value={editStatus}
+                          onChange={(e) => setEditStatus(e.target.value as ComplaintStatus)}
+                          className="px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                        >
+                          <option value="baru">Baru Masuk</option>
+                          <option value="diproses">Sedang Ditangani</option>
+                          <option value="selesai">Selesai</option>
+                        </select>
+                      </div>
+                      <textarea
+                        rows={2}
+                        required
+                        value={editDesc}
+                        onChange={(e) => setEditDesc(e.target.value)}
+                        className="w-full px-3 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                      />
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
+                          <input
+                            type="checkbox"
+                            checked={editPublic}
+                            onChange={(e) => setEditPublic(e.target.checked)}
+                          />
+                          Tampilkan ke publik warga
+                        </label>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setEditingId(null)}
+                            className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700"
+                          >
+                            Batal
+                          </button>
+                          <button
+                            type="submit"
+                            className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#064E3B] text-white"
+                          >
+                            Simpan Edit
+                          </button>
+                        </div>
+                      </div>
+                    </form>
+                  ) : (
+                    <>
+                      <h3 className="text-base font-semibold text-slate-900 dark:text-slate-50">
+                        {item.title}
+                      </h3>
+                      <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                        {item.description}
+                      </p>
+                    </>
+                  )}
+
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-500 dark:text-slate-400">
                     <span>
                       Pelapor: {item.reporterName} ({item.houseBlock})
@@ -482,8 +634,18 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{alert.message}</p>
                   )}
                 </div>
-                <div className="text-xs text-slate-500 dark:text-slate-400 font-mono-num">
-                  {alert.status.toUpperCase()} · {formatDateTimeID(alert.createdAt)}
+                <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400 font-mono-num">
+                  <span>{alert.status.toUpperCase()} · {formatDateTimeID(alert.createdAt)}</span>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => onDeletePanicAlert(alert.id)}
+                      title="Hapus Riwayat Panik"
+                      className="p-1 rounded text-slate-400 hover:text-red-600"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             ))}

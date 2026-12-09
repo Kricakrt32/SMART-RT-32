@@ -201,3 +201,46 @@ export const INITIAL_LOGS: Omit<ActivityLog, 'createdAt'>[] = [
     detail: 'Pemasukan iuran gelombang I dan pengeluaran rutin keamanan tercatat.',
   },
 ];
+
+export const DEFAULT_SITE_SETTINGS = {
+  visibility: 'rt32_public' as const,
+  portalName: 'WEB SMART RT 32',
+  portalTagline: 'WEB SMART RT 32 · Portal Resmi Rukun Tetangga 32',
+  heroTitle: 'Tata Kelola Warga Modern, Kas Transparan, dan Keamanan Terintegrasi',
+  heroSubtitle:
+    'Ekosistem digital terpadu untuk pembayaran iuran QRIS & Virtual Account, laporan keuangan real-time berstandar audit, pengaduan berintegrasi WhatsApp, tombol panik 24 jam, kependudukan real-time, musyawarah warga, dan buku tamu digital.',
+  rtWhatsapp: '081234567832',
+  qrisNmid: 'ID102003200032',
+  vaBri: '888320001928374',
+  vaBca: '390320001928374',
+  bankAccountName: 'Kas Resmi RT 32',
+  duesRates: {
+    paket_lengkap: 100000,
+    keamanan: 50000,
+    kebersihan: 35000,
+    kas_sosial: 25000,
+  },
+  updatedByName: 'Super Admin RT 32',
+};
+
+export const DEFAULT_POPULATION_STATS = {
+  visibility: 'rt32_public' as const,
+  totalActiveResidents: 158,
+  totalHouseholds: 42,
+  totalAdded: 4,
+  totalRemoved: 1,
+  lastActionNote: 'Data awal kependudukan RT 32',
+  updatedByName: 'Pengurus RT 32',
+};
+
+export const STAFF_POSITION_OPTIONS = [
+  { position: 'ketua_rt', roleLabel: 'Ketua RT 32', division: 'Pimpinan RT' },
+  { position: 'sekretaris', roleLabel: 'Sekretaris RT 32', division: 'Sekretariat & Kependudukan' },
+  { position: 'bendahara', roleLabel: 'Bendahara RT 32', division: 'Keuangan & Iuran' },
+  { position: 'divisi_keamanan', roleLabel: 'Koordinator Divisi Keamanan', division: 'Divisi Keamanan & Ronda' },
+  { position: 'divisi_kebersihan', roleLabel: 'Koordinator Divisi Kebersihan', division: 'Divisi Kebersihan & Taman' },
+  { position: 'divisi_sosial', roleLabel: 'Koordinator Divisi Sosial', division: 'Divisi Sosial & Kesejahteraan' },
+  { position: 'divisi_sarpras', roleLabel: 'Koordinator Divisi Sarpras', division: 'Divisi Sarana & Prasarana' },
+  { position: 'divisi_humas', roleLabel: 'Koordinator Divisi Humas', division: 'Divisi Humas & Pemuda' },
+] as const;
+

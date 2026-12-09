@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { LogOut, MessageCircle, Search, UserPlus } from 'lucide-react';
+import { LogOut, MessageCircle, Pencil, Search, Trash2, UserPlus } from 'lucide-react';
 import type { GuestbookEntry } from '../types';
 import { buildWhatsAppLink, formatDateTimeID } from '../utils/format';
 
 interface GuestbookViewProps {
+  isAdmin: boolean;
   isSignedIn: boolean;
   onRequireLogin: () => void;
   rtWhatsapp: string;
@@ -17,15 +18,31 @@ interface GuestbookViewProps {
     vehiclePlate: string;
   }) => Promise<boolean>;
   onCheckOut: (entryId: string) => Promise<void>;
+  onUpdateEntry: (
+    entryId: string,
+    data: {
+      visitorName: string;
+      originOrIdentity: string;
+      hostName: string;
+      hostBlock: string;
+      purpose: string;
+      vehiclePlate: string;
+      status: 'berkunjung' | 'selesai';
+    },
+  ) => Promise<boolean>;
+  onDeleteEntry: (entryId: string) => Promise<void>;
 }
 
 export const GuestbookView: React.FC<GuestbookViewProps> = ({
+  isAdmin,
   isSignedIn,
   onRequireLogin,
   rtWhatsapp,
   entries,
   onCheckIn,
   onCheckOut,
+  onUpdateEntry,
+  onDeleteEntry,
 }) => {
   const [visitorName, setVisitorName] = useState('');
   const [originOrIdentity, setOriginOrIdentity] = useState('');
@@ -35,6 +52,8 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
   const [vehiclePlate, setVehiclePlate] = useState('');
   const [busy, setBusy] = useState(false);
   const [filterText, setFilterText] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editStatus, setEditStatus] = useState<'berkunjung' | 'selesai'>('berkunjung');
 
   const activeCount = useMemo(
     () => entries.filter((e) => e.status === 'berkunjung').length,
@@ -53,6 +72,28 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
     );
   }, [entries, filterText]);
 
+  const startEdit = (entry: GuestbookEntry) => {
+    setEditingId(entry.id);
+    setVisitorName(entry.visitorName);
+    setOriginOrIdentity(entry.originOrIdentity);
+    setHostName(entry.hostName);
+    setHostBlock(entry.hostBlock);
+    setPurpose(entry.purpose);
+    setVehiclePlate(entry.vehiclePlate || '');
+    setEditStatus(entry.status);
+  };
+
+  const resetForm = () => {
+    setEditingId(null);
+    setVisitorName('');
+    setOriginOrIdentity('');
+    setHostName('');
+    setHostBlock('');
+    setPurpose('');
+    setVehiclePlate('');
+    setEditStatus('berkunjung');
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isSignedIn) {
@@ -61,22 +102,25 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
     }
     setBusy(true);
     try {
-      const ok = await onCheckIn({
-        visitorName,
-        originOrIdentity,
-        hostName,
-        hostBlock,
-        purpose,
-        vehiclePlate,
-      });
-      if (ok) {
-        setVisitorName('');
-        setOriginOrIdentity('');
-        setHostName('');
-        setHostBlock('');
-        setPurpose('');
-        setVehiclePlate('');
-      }
+      const ok = editingId
+        ? await onUpdateEntry(editingId, {
+            visitorName,
+            originOrIdentity,
+            hostName,
+            hostBlock,
+            purpose,
+            vehiclePlate,
+            status: editStatus,
+          })
+        : await onCheckIn({
+            visitorName,
+            originOrIdentity,
+            hostName,
+            hostBlock,
+            purpose,
+            vehiclePlate,
+          });
+      if (ok) resetForm();
     } finally {
       setBusy(false);
     }
@@ -112,9 +156,20 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Form Tamu Masuk */}
         <div className="lg:col-span-5 bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6 space-y-4">
-          <h2 className="font-editorial text-xl font-semibold text-slate-900 dark:text-slate-50">
-            Registrasi Tamu Berkunjung
-          </h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-editorial text-xl font-semibold text-slate-900 dark:text-slate-50">
+              {editingId ? 'Edit Data Tamu' : 'Registrasi Tamu Berkunjung'}
+            </h2>
+            {editingId && (
+              <button
+                type="button"
+                onClick={resetForm}
+                className="text-xs text-slate-500 hover:underline"
+              >
+                Batal Edit
+              </button>
+            )}
+          </div>
 
           <form onSubmit={handleSubmit} className="space-y-3">
             <div>
@@ -213,6 +268,22 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
               </div>
             </div>
 
+            {editingId && (
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Status Kunjungan
+                </label>
+                <select
+                  value={editStatus}
+                  onChange={(e) => setEditStatus(e.target.value as 'berkunjung' | 'selesai')}
+                  className="w-full h-9 px-3 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                >
+                  <option value="berkunjung">Sedang Berkunjung</option>
+                  <option value="selesai">Selesai</option>
+                </select>
+              </div>
+            )}
+
             <button
               type="submit"
               disabled={busy}
@@ -220,10 +291,12 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
             >
               <UserPlus className="w-4 h-4" />
               {busy
-                ? 'Mencatat Tamu...'
-                : isSignedIn
-                  ? 'Catat Tamu Masuk'
-                  : 'Masuk untuk Mencatat Tamu'}
+                ? 'Menyimpan...'
+                : editingId
+                  ? 'Simpan Perubahan Tamu'
+                  : isSignedIn
+                    ? 'Catat Tamu Masuk'
+                    : 'Masuk untuk Mencatat Tamu'}
             </button>
           </form>
         </div>
@@ -311,6 +384,26 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
                       <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
                         Selesai
                       </span>
+                    )}
+                    {isAdmin && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => startEdit(entry)}
+                          title="Edit Catatan Tamu"
+                          className="p-1.5 rounded text-slate-400 hover:text-emerald-700 dark:hover:text-emerald-400"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteEntry(entry.id)}
+                          title="Hapus Catatan Tamu"
+                          className="p-1.5 rounded text-slate-400 hover:text-red-600 dark:hover:text-red-400"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>

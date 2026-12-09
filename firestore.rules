@@ -19,6 +19,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidEmailId(id) {
+      return id is string && id.size() >= 5 && id.size() <= 160 && !id.matches('.*[/].*') && id.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -43,10 +47,24 @@ service cloud.firestore {
       return isVerified() && request.auth.token.email == 'kricakrt32@gmail.com';
     }
 
+    function isSuperAdmin() {
+      return isBootstrapAdmin();
+    }
+
+    function isActiveStaffAdmin() {
+      return isVerified()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true;
+    }
+
     function isAdmin() {
-      return isBootstrapAdmin() || (
-        isVerified() &&
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      return isSuperAdmin() || isActiveStaffAdmin();
+    }
+
+    function isCoreLeadership() {
+      return isSuperAdmin() || (
+        isActiveStaffAdmin()
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.position in ['ketua_rt', 'sekretaris', 'bendahara']
       );
     }
 
@@ -84,11 +102,83 @@ service cloud.firestore {
     }
 
     function isValidAdminMarker(data) {
-      return data.keys().hasAll(['uid', 'roleLabel', 'assignedAt'])
-        && data.keys().hasOnly(['uid', 'roleLabel', 'assignedAt'])
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'position', 'roleLabel', 'division', 'active', 'assignedAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'position', 'roleLabel', 'division', 'active', 'activationCode', 'assignedAt', 'updatedAt'])
         && isValidId(data.uid)
+        && isStr(data.email, 0, 160)
+        && isStr(data.displayName, 1, 80)
+        && data.position in ['super_admin', 'ketua_rt', 'sekretaris', 'bendahara', 'divisi_keamanan', 'divisi_kebersihan', 'divisi_sosial', 'divisi_sarpras', 'divisi_humas']
         && isStr(data.roleLabel, 1, 60)
-        && data.assignedAt is timestamp;
+        && isStr(data.division, 1, 60)
+        && data.active is bool
+        && (!('activationCode' in data) || isStr(data.activationCode, 0, 32))
+        && data.assignedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStaffInvite(data) {
+      return data.keys().hasAll(['email', 'displayName', 'position', 'roleLabel', 'division', 'active', 'assignedByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'displayName', 'houseBlock', 'position', 'roleLabel', 'division', 'accessCode', 'active', 'assignedByUid', 'createdAt', 'updatedAt'])
+        && isStr(data.email, 5, 160)
+        && isStr(data.displayName, 2, 80)
+        && (!('houseBlock' in data) || isStr(data.houseBlock, 0, 32))
+        && data.position in ['ketua_rt', 'sekretaris', 'bendahara', 'divisi_keamanan', 'divisi_kebersihan', 'divisi_sosial', 'divisi_sarpras', 'divisi_humas']
+        && isStr(data.roleLabel, 2, 60)
+        && isStr(data.division, 2, 60)
+        && (!('accessCode' in data) || isStr(data.accessCode, 0, 32))
+        && data.active is bool
+        && isValidId(data.assignedByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidResidentRecord(data) {
+      return data.keys().hasAll(['fullName', 'houseBlock', 'residentType', 'status', 'familyMembersCount', 'changeType', 'recordedByUid', 'recordedByName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['fullName', 'houseBlock', 'kkNumber', 'residentType', 'status', 'familyMembersCount', 'phone', 'notes', 'changeType', 'recordedByUid', 'recordedByName', 'createdAt', 'updatedAt'])
+        && isStr(data.fullName, 2, 100)
+        && isStr(data.houseBlock, 1, 32)
+        && (!('kkNumber' in data) || isStr(data.kkNumber, 0, 32))
+        && data.residentType in ['tetap', 'kontrak']
+        && data.status in ['aktif', 'pindah', 'meninggal']
+        && data.familyMembersCount is number && data.familyMembersCount >= 1 && data.familyMembersCount <= 30
+        && (!('phone' in data) || isStr(data.phone, 0, 24))
+        && (!('notes' in data) || isStr(data.notes, 0, 300))
+        && data.changeType in ['penambahan', 'pembaruan', 'pengurangan']
+        && isValidId(data.recordedByUid)
+        && isStr(data.recordedByName, 1, 80)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPopulationStats(data) {
+      return data.keys().hasAll(['visibility', 'totalActiveResidents', 'totalHouseholds', 'totalAdded', 'totalRemoved', 'updatedByName', 'updatedAt'])
+        && data.keys().hasOnly(['visibility', 'totalActiveResidents', 'totalHouseholds', 'totalAdded', 'totalRemoved', 'lastActionNote', 'updatedByName', 'updatedAt'])
+        && data.visibility == 'rt32_public'
+        && data.totalActiveResidents is number && data.totalActiveResidents >= 0 && data.totalActiveResidents <= 100000
+        && data.totalHouseholds is number && data.totalHouseholds >= 0 && data.totalHouseholds <= 20000
+        && data.totalAdded is number && data.totalAdded >= 0 && data.totalAdded <= 100000
+        && data.totalRemoved is number && data.totalRemoved >= 0 && data.totalRemoved <= 100000
+        && (!('lastActionNote' in data) || isStr(data.lastActionNote, 0, 200))
+        && isStr(data.updatedByName, 1, 80)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSiteSettings(data) {
+      return data.keys().hasAll(['visibility', 'portalName', 'portalTagline', 'heroTitle', 'heroSubtitle', 'bankAccountName', 'duesRates', 'updatedByName', 'updatedAt'])
+        && data.keys().hasOnly(['visibility', 'portalName', 'portalTagline', 'heroTitle', 'heroSubtitle', 'rtWhatsapp', 'qrisNmid', 'vaBri', 'vaBca', 'bankAccountName', 'duesRates', 'updatedByName', 'updatedAt'])
+        && data.visibility == 'rt32_public'
+        && isStr(data.portalName, 2, 60)
+        && isStr(data.portalTagline, 2, 120)
+        && isStr(data.heroTitle, 5, 160)
+        && isStr(data.heroSubtitle, 5, 400)
+        && (!('rtWhatsapp' in data) || isStr(data.rtWhatsapp, 0, 24))
+        && (!('qrisNmid' in data) || isStr(data.qrisNmid, 0, 60))
+        && (!('vaBri' in data) || isStr(data.vaBri, 0, 40))
+        && (!('vaBca' in data) || isStr(data.vaBca, 0, 40))
+        && isStr(data.bankAccountName, 1, 80)
+        && data.duesRates is map && data.duesRates.size() >= 4 && data.duesRates.size() <= 8
+        && isStr(data.updatedByName, 1, 80)
+        && data.updatedAt is timestamp;
     }
 
     function isValidDuesPayment(data) {
@@ -277,7 +367,7 @@ service cloud.firestore {
         && data.visibility in ['rt32_public', 'admin_only']
         && isValidId(data.actorUid)
         && isStr(data.actorName, 1, 80)
-        && data.module in ['iuran', 'kas', 'pengumuman', 'pengaduan', 'panik', 'forum', 'voting', 'buku_tamu', 'backup']
+        && data.module in ['iuran', 'kas', 'pengumuman', 'pengaduan', 'panik', 'forum', 'voting', 'buku_tamu', 'backup', 'kependudukan', 'pengaturan']
         && isStr(data.action, 2, 160)
         && (!('detail' in data) || isStr(data.detail, 0, 300))
         && data.createdAt is timestamp;
@@ -306,7 +396,7 @@ service cloud.firestore {
         && isVerified()
         && isValidUserPublic(incoming())
         && incoming().uid == userId
-        && ((isOwner(userId) && (incoming().role == 'warga' || isBootstrapAdmin())) || isAdmin())
+        && ((isOwner(userId) && (incoming().role == 'warga' || isSuperAdmin())) || isAdmin())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(userId)
@@ -316,10 +406,11 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
+          isSuperAdmin() ||
           isAdmin() ||
           (isOwner(userId) && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'houseBlock', 'updatedAt']))
         );
-      allow delete: if isValidId(userId) && isAdmin();
+      allow delete: if isValidId(userId) && isSuperAdmin();
 
       match /private/{docId} {
         allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
@@ -337,7 +428,7 @@ service cloud.firestore {
           && incoming().uid == existing().uid
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'whatsappNumber', 'fullAddress', 'familyCount', 'updatedAt']);
-        allow delete: if isValidId(userId) && isValidId(docId) && isAdmin();
+        allow delete: if isValidId(userId) && isValidId(docId) && isSuperAdmin();
       }
     }
 
@@ -345,17 +436,107 @@ service cloud.firestore {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
       allow create: if isValidId(userId)
-        && isAdmin()
+        && isVerified()
         && isValidAdminMarker(incoming())
         && incoming().uid == userId
-        && incoming().assignedAt == request.time;
+        && incoming().assignedAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin() ||
+          (
+            isOwner(userId)
+            && request.auth.token.email is string
+            && incoming().email == request.auth.token.email.lower()
+            && incoming().position != 'super_admin'
+            && incoming().active == true
+            && exists(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower()))
+            && get(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower())).data.active == true
+            && incoming().position == get(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower())).data.position
+            && incoming().roleLabel == get(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower())).data.roleLabel
+            && incoming().division == get(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower())).data.division
+            && (
+              !('accessCode' in get(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower())).data)
+              || get(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower())).data.accessCode == ''
+              || (('activationCode' in incoming()) && incoming().activationCode == get(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower())).data.accessCode)
+            )
+          )
+        );
       allow update: if isValidId(userId)
-        && isAdmin()
+        && isSuperAdmin()
         && isValidAdminMarker(incoming())
         && incoming().uid == existing().uid
         && incoming().assignedAt == existing().assignedAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['roleLabel']);
-      allow delete: if isValidId(userId) && isAdmin();
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId) && isSuperAdmin();
+    }
+
+    match /staff_invites/{emailId} {
+      allow get: if isValidEmailId(emailId) && (isSuperAdmin() || (isVerified() && request.auth.token.email is string && request.auth.token.email.lower() == emailId));
+      allow list: if isAdmin();
+      allow create: if isValidEmailId(emailId)
+        && isSuperAdmin()
+        && isValidStaffInvite(incoming())
+        && incoming().email == emailId
+        && incoming().assignedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidEmailId(emailId)
+        && isSuperAdmin()
+        && isValidStaffInvite(incoming())
+        && incoming().email == existing().email
+        && incoming().assignedByUid == existing().assignedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidEmailId(emailId) && isSuperAdmin();
+    }
+
+    match /residents/{residentId} {
+      allow get: if isValidId(residentId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(residentId)
+        && isAdmin()
+        && isValidResidentRecord(incoming())
+        && incoming().recordedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(residentId)
+        && isAdmin()
+        && isValidResidentRecord(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(residentId) && isCoreLeadership();
+    }
+
+    match /population_stats/{statId} {
+      allow get: if isValidId(statId) && statId == 'rt32_summary' && existing().visibility == 'rt32_public';
+      allow list: if resource.data.visibility == 'rt32_public';
+      allow create: if isValidId(statId)
+        && statId == 'rt32_summary'
+        && isAdmin()
+        && isValidPopulationStats(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(statId)
+        && statId == 'rt32_summary'
+        && isAdmin()
+        && isValidPopulationStats(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(statId) && isSuperAdmin();
+    }
+
+    match /site_settings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'rt32_config' && existing().visibility == 'rt32_public';
+      allow list: if resource.data.visibility == 'rt32_public';
+      allow create: if isValidId(settingId)
+        && settingId == 'rt32_config'
+        && isSuperAdmin()
+        && isValidSiteSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId)
+        && settingId == 'rt32_config'
+        && isSuperAdmin()
+        && isValidSiteSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(settingId) && isSuperAdmin();
     }
 
     match /dues_payments/{paymentId} {
@@ -553,6 +734,14 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/forum_posts/$(postId))
           && get(/databases/$(database)/documents/forum_posts/$(postId)).data.status != 'ditutup'
           && getAfter(/databases/$(database)/documents/forum_posts/$(postId)).data.replyCount == get(/databases/$(database)/documents/forum_posts/$(postId)).data.replyCount + 1;
+        allow update: if isValidId(postId)
+          && isValidId(replyId)
+          && isSuperAdmin()
+          && isValidForumReply(incoming())
+          && incoming().postId == existing().postId
+          && incoming().authorUid == existing().authorUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['content']);
         allow delete: if isValidId(postId) && isValidId(replyId) && isAdmin();
       }
     }

@@ -11,6 +11,7 @@ import type {
   GuestbookEntry,
   NavTab,
   Poll,
+  ResidentRecord,
 } from '../types';
 import { formatRupiah } from '../utils/format';
 
@@ -18,6 +19,7 @@ interface QuickSearchModalProps {
   isOpen: boolean;
   onClose: () => void;
   onNavigate: (tab: NavTab) => void;
+  isAdmin: boolean;
   announcements: Announcement[];
   activities: ActivityEvent[];
   contacts: EmergencyContact[];
@@ -27,6 +29,7 @@ interface QuickSearchModalProps {
   polls: Poll[];
   guestbookEntries: GuestbookEntry[];
   activityLogs: ActivityLog[];
+  residents: ResidentRecord[];
 }
 
 interface SearchHit {
@@ -41,6 +44,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
   isOpen,
   onClose,
   onNavigate,
+  isAdmin,
   announcements,
   activities,
   contacts,
@@ -50,6 +54,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
   polls,
   guestbookEntries,
   activityLogs,
+  residents,
 }) => {
   const [queryText, setQueryText] = useState('');
 
@@ -104,6 +109,20 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
         });
       }
     });
+
+    if (isAdmin) {
+      residents.forEach((r) => {
+        if (!q || r.fullName.toLowerCase().includes(q) || r.houseBlock.toLowerCase().includes(q)) {
+          hits.push({
+            id: `res_${r.id}`,
+            category: 'Kependudukan',
+            title: `${r.fullName} · ${r.houseBlock}`,
+            subtitle: `${r.familyMembersCount} jiwa · Status: ${r.status.toUpperCase()}`,
+            tab: 'kependudukan',
+          });
+        }
+      });
+    }
 
     complaints.forEach((comp) => {
       if (!q || comp.title.toLowerCase().includes(q) || comp.location.toLowerCase().includes(q)) {
@@ -168,10 +187,12 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
     return hits.slice(0, 16);
   }, [
     queryText,
+    isAdmin,
     announcements,
     activities,
     contacts,
     transactions,
+    residents,
     complaints,
     forumPosts,
     polls,
@@ -191,7 +212,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
             autoFocus
             value={queryText}
             onChange={(e) => setQueryText(e.target.value)}
-            placeholder="Cari pengumuman, kas RT, kontak darurat, pengaduan, forum, tamu, aktivitas..."
+            placeholder="Cari pengumuman, kas RT, penduduk, kontak darurat, pengaduan, forum..."
             className="w-full bg-transparent text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
           />
           <button
