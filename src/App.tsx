@@ -184,13 +184,17 @@ export default function App() {
   const [guestbookEntries, setGuestbookEntries] = useState<GuestbookEntry[]>([]);
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
   const [cloudBackups, setCloudBackups] = useState<CloudBackup[]>([]);
-  const [hasFirestorePublicData, setHasFirestorePublicData] = useState(true);
+  const [hasFirestorePublicData, setHasFirestorePublicData] = useState(false);
+  const [clearedCollections, setClearedCollections] = useState<Record<string, boolean>>({});
+  const [residentsLoaded, setResidentsLoaded] = useState(false);
+  const [popStatsLoaded, setPopStatsLoaded] = useState(false);
 
   const [autoBackupEnabled, setAutoBackupEnabled] = useState(true);
   const [nextBackupMinutes, setNextBackupMinutes] = useState(15);
 
   const initialAnnouncementSnapRef = useRef(true);
   const initialPanicSnapRef = useRef(true);
+  const hasReconciledPopStatsRef = useRef(false);
 
   const pushToast = useCallback(
     (title: string, message: string, variant: ToastNotice['variant'] = 'info') => {
@@ -210,11 +214,13 @@ export default function App() {
       } catch {
         // Structured JSON error already logged by handleFirestoreError
       }
-      pushToast(
-        title,
-        'Gagal menyimpan ke server. Pastikan koneksi stabil dan hak akses Anda aktif.',
-        'danger',
-      );
+      const rawMsg = err instanceof Error ? err.message : '';
+      const friendlyDetail = rawMsg.toLowerCase().includes('permission')
+        ? 'Izin server ditolak. Pastikan Anda login dengan email Google terverifikasi dan aturan database terbaru aktif.'
+        : rawMsg
+          ? `Detail: ${rawMsg.slice(0, 120)}`
+          : 'Gagal menyimpan ke server. Pastikan koneksi stabil dan hak akses Anda aktif.';
+      pushToast(title, friendlyDetail, 'danger');
     },
     [pushToast],
   );
@@ -385,7 +391,11 @@ export default function App() {
         }
         initialAnnouncementSnapRef.current = false;
         if (list.length > 0) setHasFirestorePublicData(true);
-        setAnnouncements(list.length ? list : (INITIAL_ANNOUNCEMENTS as Announcement[]));
+        setAnnouncements(
+          list.length || clearedCollections.announcements
+            ? list
+            : (INITIAL_ANNOUNCEMENTS as Announcement[]),
+        );
       },
       (error) => {
         handleFirestoreError(error, OperationType.LIST, 'announcements');
@@ -399,7 +409,9 @@ export default function App() {
           .map((d) => ({ id: d.id, ...d.data() } as ActivityEvent))
           .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime());
         if (list.length > 0) setHasFirestorePublicData(true);
-        setActivities(list.length ? list : (INITIAL_ACTIVITIES as ActivityEvent[]));
+        setActivities(
+          list.length || clearedCollections.activities ? list : (INITIAL_ACTIVITIES as ActivityEvent[]),
+        );
       },
       (error) => {
         handleFirestoreError(error, OperationType.LIST, 'activities');
@@ -411,7 +423,11 @@ export default function App() {
       (snap) => {
         const list = snap.docs.map((d) => ({ id: d.id, ...d.data() } as EmergencyContact));
         if (list.length > 0) setHasFirestorePublicData(true);
-        setContacts(list.length ? list : (INITIAL_CONTACTS as EmergencyContact[]));
+        setContacts(
+          list.length || clearedCollections.emergency_contacts
+            ? list
+            : (INITIAL_CONTACTS as EmergencyContact[]),
+        );
       },
       (error) => {
         handleFirestoreError(error, OperationType.LIST, 'emergency_contacts');
@@ -425,7 +441,11 @@ export default function App() {
           .map((d) => ({ id: d.id, ...d.data() } as CashTransaction))
           .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime());
         if (list.length > 0) setHasFirestorePublicData(true);
-        setTransactions(list.length ? list : (INITIAL_CASH as CashTransaction[]));
+        setTransactions(
+          list.length || clearedCollections.cash_transactions
+            ? list
+            : (INITIAL_CASH as CashTransaction[]),
+        );
       },
       (error) => {
         handleFirestoreError(error, OperationType.LIST, 'cash_transactions');
@@ -439,7 +459,9 @@ export default function App() {
           .map((d) => ({ id: d.id, ...d.data() } as ForumPost))
           .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime());
         if (list.length > 0) setHasFirestorePublicData(true);
-        setForumPosts(list.length ? list : (INITIAL_FORUM as ForumPost[]));
+        setForumPosts(
+          list.length || clearedCollections.forum_posts ? list : (INITIAL_FORUM as ForumPost[]),
+        );
       },
       (error) => {
         handleFirestoreError(error, OperationType.LIST, 'forum_posts');
@@ -453,7 +475,7 @@ export default function App() {
           .map((d) => ({ id: d.id, ...d.data() } as Poll))
           .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime());
         if (list.length > 0) setHasFirestorePublicData(true);
-        setPolls(list.length ? list : (INITIAL_POLLS as Poll[]));
+        setPolls(list.length || clearedCollections.polls ? list : (INITIAL_POLLS as Poll[]));
       },
       (error) => {
         handleFirestoreError(error, OperationType.LIST, 'polls');
@@ -469,6 +491,7 @@ export default function App() {
         } else {
           setPopulationStats(DEFAULT_POPULATION_STATS);
         }
+        setPopStatsLoaded(true);
       },
       (error) => {
         handleFirestoreError(error, OperationType.LIST, 'population_stats');
@@ -500,7 +523,7 @@ export default function App() {
       unsubPopStats();
       unsubSiteSettings();
     };
-  }, [authReady, pushToast, triggerBrowserPush]);
+  }, [authReady, pushToast, triggerBrowserPush, clearedCollections]);
 
   // Real-time listener for expanded forum post replies
   useEffect(() => {
@@ -677,8 +700,10 @@ export default function App() {
   useEffect(() => {
     if (!authReady || !user || !isAdmin) {
       setResidents([]);
+      setResidentsLoaded(false);
       setStaffInvites([]);
       setStaffMembers([]);
+      hasReconciledPopStatsRef.current = false;
       return;
     }
 
@@ -689,6 +714,7 @@ export default function App() {
           .map((d) => ({ id: d.id, ...d.data() } as ResidentRecord))
           .sort((a, b) => a.houseBlock.localeCompare(b.houseBlock));
         setResidents(list);
+        setResidentsLoaded(true);
       },
       (error) => handleFirestoreError(error, OperationType.LIST, 'residents'),
     );
@@ -1027,90 +1053,151 @@ export default function App() {
       });
       pushToast('Profil Disimpan', 'Data warga RT 32 Anda telah diperbarui.', 'success');
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`);
+      reportFirestoreFailure(err, OperationType.WRITE, `users/${user.uid}`, 'Gagal Menyimpan Profil');
+      throw new Error('Gagal menyimpan profil ke server. Periksa koneksi atau login ulang.');
     }
   };
 
   const handleSeedInitialData = async () => {
     if (!user || !isAdmin) return;
-    const batch = writeBatch(db);
-
-    INITIAL_ANNOUNCEMENTS.forEach(({ id, ...rest }) => {
-      batch.set(doc(db, 'announcements', id), {
-        ...rest,
-        authorUid: user.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    });
-    INITIAL_ACTIVITIES.forEach(({ id, ...rest }) => {
-      batch.set(doc(db, 'activities', id), {
-        ...rest,
-        organizerUid: user.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    });
-    INITIAL_CONTACTS.forEach(({ id, ...rest }) => {
-      batch.set(doc(db, 'emergency_contacts', id), {
-        ...rest,
-        createdAt: serverTimestamp(),
-      });
-    });
-    INITIAL_CASH.forEach(({ id, ...rest }) => {
-      batch.set(doc(db, 'cash_transactions', id), {
-        ...rest,
-        recordedByUid: user.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    });
-    INITIAL_POLLS.forEach(({ id, ...rest }) => {
-      batch.set(doc(db, 'polls', id), {
-        ...rest,
-        totalVotes: 0,
-        optionCounts: { opt_1: 0, opt_2: 0, opt_3: 0 },
-        createdByUid: user.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    });
-    INITIAL_FORUM.forEach(({ id, ...rest }) => {
-      batch.set(doc(db, 'forum_posts', id), {
-        ...rest,
-        replyCount: 0,
-        status: 'terbuka',
-        authorUid: user.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    });
-    batch.set(doc(db, 'population_stats', 'rt32_summary'), {
-      ...DEFAULT_POPULATION_STATS,
-      updatedByName: clampText(profile?.displayName || 'Pengurus RT 32', 80),
-      updatedAt: serverTimestamp(),
-    });
-    if (isSuperAdmin) {
-      batch.set(doc(db, 'site_settings', 'rt32_config'), {
-        ...DEFAULT_SITE_SETTINGS,
-        updatedByName: clampText(profile?.displayName || 'Super Admin RT 32', 80),
-        updatedAt: serverTimestamp(),
-      });
-    }
-
     try {
-      await batch.commit();
-      await recordActivityLog('pengumuman', 'Inisialisasi data awal portal RT 32', 'Data komunitas siap digunakan.');
-      pushToast('Data RT 32 Siap', 'Data awal lingkungan berhasil disimpan ke Firestore.', 'success');
+      const batch = writeBatch(db);
+      let pendingWrites = 0;
+
+      const checkAndQueue = async (
+        col: string,
+        id: string,
+        payload: Record<string, unknown>,
+      ) => {
+        const ref = doc(db, col, id);
+        const snap = await getDoc(ref);
+        if (!snap.exists()) {
+          batch.set(ref, payload);
+          pendingWrites += 1;
+        }
+      };
+
+      await Promise.all([
+        ...INITIAL_ANNOUNCEMENTS.map(({ id, ...rest }) =>
+          checkAndQueue('announcements', id, {
+            ...rest,
+            authorUid: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+        ),
+        ...INITIAL_ACTIVITIES.map(({ id, ...rest }) =>
+          checkAndQueue('activities', id, {
+            ...rest,
+            imageUrl: rest.imageUrl || '',
+            organizerUid: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+        ),
+        ...INITIAL_CONTACTS.map(({ id, ...rest }) =>
+          checkAndQueue('emergency_contacts', id, {
+            ...rest,
+            createdAt: serverTimestamp(),
+          }),
+        ),
+        ...INITIAL_CASH.map(({ id, ...rest }) =>
+          checkAndQueue('cash_transactions', id, {
+            ...rest,
+            recordedByUid: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+        ),
+        ...INITIAL_POLLS.map(({ id, ...rest }) =>
+          checkAndQueue('polls', id, {
+            ...rest,
+            totalVotes: 0,
+            optionCounts: { opt_1: 0, opt_2: 0, opt_3: 0 },
+            createdByUid: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+        ),
+        ...INITIAL_FORUM.map(({ id, ...rest }) =>
+          checkAndQueue('forum_posts', id, {
+            ...rest,
+            replyCount: 0,
+            status: 'terbuka',
+            authorUid: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+        ),
+        checkAndQueue('population_stats', 'rt32_summary', {
+          visibility: 'rt32_public',
+          totalActiveResidents: residents.filter((r) => r.status === 'aktif').reduce((s, r) => s + (Number(r.familyMembersCount) || 0), 0),
+          totalHouseholds: residents.filter((r) => r.status === 'aktif').length,
+          totalAdded:
+            residents.filter((r) => r.status === 'aktif').reduce((s, r) => s + (Number(r.familyMembersCount) || 0), 0) +
+            residents.reduce((s, r) => s + (r.status !== 'aktif' ? Number(r.familyMembersCount) || 0 : 0) + (Number(r.removedMembers) || 0), 0),
+          totalRemoved: residents.reduce(
+            (s, r) => s + (r.status !== 'aktif' ? Number(r.familyMembersCount) || 0 : 0) + (Number(r.removedMembers) || 0),
+            0,
+          ),
+          lastActionNote: residents.length ? 'Tersinkron dengan Buku Induk' : 'Belum ada data kependudukan tercatat',
+          updatedByName: clampText(profile?.displayName || 'Pengurus RT 32', 80),
+          updatedAt: serverTimestamp(),
+        }),
+        ...(isSuperAdmin
+          ? [
+              checkAndQueue('site_settings', 'rt32_config', {
+                ...DEFAULT_SITE_SETTINGS,
+                updatedByName: clampText(profile?.displayName || 'Super Admin RT 32', 80),
+                updatedAt: serverTimestamp(),
+              }),
+            ]
+          : []),
+      ]);
+
+      if (pendingWrites > 0) {
+        await batch.commit();
+        await recordActivityLog('pengumuman', 'Inisialisasi data awal portal RT 32', 'Data komunitas siap digunakan.');
+      }
+      pushToast('Data RT 32 Siap', 'Data awal lingkungan telah tersinkron dengan Firestore.', 'success');
     } catch (err) {
       reportFirestoreFailure(err, OperationType.WRITE, 'seed_initial_data', 'Gagal Inisialisasi Data');
     }
   };
 
-  // Helper: ensure starter doc exists in Firestore before updating/deleting it
-  const ensureStarterExists = async (collectionName: string, id: string): Promise<boolean> => {
-    const snap = await getDoc(doc(db, collectionName, id));
-    return snap.exists();
+  // Helper: materialize missing starter items for ONE collection cleanly (supports editing or deleting any starter doc)
+  const materializeCollectionStarters = async <T extends { id: string }>(
+    colName: string,
+    starters: T[],
+    buildPayload: (item: T) => Record<string, unknown>,
+    overrideId?: string,
+    overridePayload?: Record<string, unknown>,
+    skipId?: string,
+  ) => {
+    const batch = writeBatch(db);
+    let count = 0;
+    await Promise.all(
+      starters.map(async (item) => {
+        if (skipId && item.id === skipId) return;
+        const ref = doc(db, colName, item.id);
+        const snap = await getDoc(ref);
+        if (!snap.exists()) {
+          batch.set(ref, item.id === overrideId && overridePayload ? overridePayload : buildPayload(item));
+          count += 1;
+        }
+      }),
+    );
+    if (overrideId && overridePayload && !starters.some((s) => s.id === overrideId)) {
+      const ref = doc(db, colName, overrideId);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) {
+        batch.set(ref, overridePayload);
+        count += 1;
+      }
+    }
+    if (count > 0) {
+      await batch.commit();
+    }
   };
 
   // --- ANNOUNCEMENTS CRUD ---
@@ -1155,18 +1242,44 @@ export default function App() {
     },
   ): Promise<boolean> => {
     if (!user || !isAdmin) return false;
+    const authorName = clampText(profile?.displayName || 'Pengurus RT 32', 80);
     try {
-      if (!(await ensureStarterExists('announcements', id))) {
-        await handleSeedInitialData();
+      const ref = doc(db, 'announcements', id);
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        await updateDoc(ref, {
+          title: clampText(data.title, 140),
+          content: clampText(data.content, 2000),
+          priority: data.priority,
+          whatsappDispatched: data.dispatchWhatsApp,
+          pushDispatched: true,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await materializeCollectionStarters(
+          'announcements',
+          INITIAL_ANNOUNCEMENTS,
+          ({ id: _sid, ...rest }) => ({
+            ...rest,
+            authorUid: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+          id,
+          {
+            visibility: 'rt32_public',
+            title: clampText(data.title, 140),
+            content: clampText(data.content, 2000),
+            priority: data.priority,
+            whatsappDispatched: data.dispatchWhatsApp,
+            pushDispatched: true,
+            authorUid: user.uid,
+            authorName,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          },
+        );
       }
-      await updateDoc(doc(db, 'announcements', id), {
-        title: clampText(data.title, 140),
-        content: clampText(data.content, 2000),
-        priority: data.priority,
-        whatsappDispatched: data.dispatchWhatsApp,
-        pushDispatched: true,
-        updatedAt: serverTimestamp(),
-      });
       await recordActivityLog('pengumuman', `Memperbarui pengumuman: ${data.title}`);
       pushToast('Pengumuman Diperbarui', data.title, 'success');
       return true;
@@ -1179,10 +1292,31 @@ export default function App() {
   const handleDeleteAnnouncement = async (id: string) => {
     if (!user || !isAdmin) return;
     try {
-      if (!(await ensureStarterExists('announcements', id))) {
-        await handleSeedInitialData();
+      const ref = doc(db, 'announcements', id);
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        if (announcements.length <= 1) {
+          setClearedCollections((prev) => ({ ...prev, announcements: true }));
+        }
+        await deleteDoc(ref);
+      } else {
+        await materializeCollectionStarters(
+          'announcements',
+          INITIAL_ANNOUNCEMENTS,
+          ({ id: _sid, ...rest }) => ({
+            ...rest,
+            authorUid: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+          undefined,
+          undefined,
+          id,
+        );
+        if (announcements.length <= 1) {
+          setClearedCollections((prev) => ({ ...prev, announcements: true }));
+        }
       }
-      await deleteDoc(doc(db, 'announcements', id));
       await recordActivityLog('pengumuman', 'Menghapus pengumuman RT 32');
       pushToast('Pengumuman Dihapus', 'Data pengumuman dihapus secara real-time.', 'info');
     } catch (err) {
@@ -1198,6 +1332,7 @@ export default function App() {
     eventDate: string;
     eventTime: string;
     category: ActivityCategory;
+    imageUrl?: string;
   }): Promise<boolean> => {
     if (!user || !isAdmin) return false;
     const id = generateSafeId('act');
@@ -1211,6 +1346,7 @@ export default function App() {
         eventDate: clampText(data.eventDate, 40),
         eventTime: clampText(data.eventTime, 40),
         category: data.category,
+        imageUrl: clampText(data.imageUrl || '', 350000),
         organizerUid: user.uid,
         organizerName,
         createdAt: serverTimestamp(),
@@ -1234,22 +1370,53 @@ export default function App() {
       eventDate: string;
       eventTime: string;
       category: ActivityCategory;
+      imageUrl?: string;
     },
   ): Promise<boolean> => {
     if (!user || !isAdmin) return false;
+    const organizerName = clampText(profile?.displayName || 'Pengurus RT 32', 80);
     try {
-      if (!(await ensureStarterExists('activities', id))) {
-        await handleSeedInitialData();
+      const ref = doc(db, 'activities', id);
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        await updateDoc(ref, {
+          title: clampText(data.title, 120),
+          description: clampText(data.description, 1000),
+          location: clampText(data.location, 120),
+          eventDate: clampText(data.eventDate, 40),
+          eventTime: clampText(data.eventTime, 40),
+          category: data.category,
+          imageUrl: clampText(data.imageUrl || '', 350000),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await materializeCollectionStarters(
+          'activities',
+          INITIAL_ACTIVITIES,
+          ({ id: _sid, ...rest }) => ({
+            ...rest,
+            imageUrl: rest.imageUrl || '',
+            organizerUid: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+          id,
+          {
+            visibility: 'rt32_public',
+            title: clampText(data.title, 120),
+            description: clampText(data.description, 1000),
+            location: clampText(data.location, 120),
+            eventDate: clampText(data.eventDate, 40),
+            eventTime: clampText(data.eventTime, 40),
+            category: data.category,
+            imageUrl: clampText(data.imageUrl || '', 350000),
+            organizerUid: user.uid,
+            organizerName,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          },
+        );
       }
-      await updateDoc(doc(db, 'activities', id), {
-        title: clampText(data.title, 120),
-        description: clampText(data.description, 1000),
-        location: clampText(data.location, 120),
-        eventDate: clampText(data.eventDate, 40),
-        eventTime: clampText(data.eventTime, 40),
-        category: data.category,
-        updatedAt: serverTimestamp(),
-      });
       await recordActivityLog('pengumuman', `Memperbarui agenda: ${data.title}`);
       pushToast('Agenda Diperbarui', data.title, 'success');
       return true;
@@ -1262,10 +1429,32 @@ export default function App() {
   const handleDeleteActivity = async (id: string) => {
     if (!user || !isAdmin) return;
     try {
-      if (!(await ensureStarterExists('activities', id))) {
-        await handleSeedInitialData();
+      const ref = doc(db, 'activities', id);
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        if (activities.length <= 1) {
+          setClearedCollections((prev) => ({ ...prev, activities: true }));
+        }
+        await deleteDoc(ref);
+      } else {
+        await materializeCollectionStarters(
+          'activities',
+          INITIAL_ACTIVITIES,
+          ({ id: _sid, ...rest }) => ({
+            ...rest,
+            imageUrl: rest.imageUrl || '',
+            organizerUid: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+          undefined,
+          undefined,
+          id,
+        );
+        if (activities.length <= 1) {
+          setClearedCollections((prev) => ({ ...prev, activities: true }));
+        }
       }
-      await deleteDoc(doc(db, 'activities', id));
       await recordActivityLog('pengumuman', 'Menghapus agenda kegiatan warga');
       pushToast('Agenda Dihapus', 'Agenda kegiatan telah dihapus.', 'info');
     } catch (err) {
@@ -1316,17 +1505,39 @@ export default function App() {
   ): Promise<boolean> => {
     if (!user || !isAdmin) return false;
     try {
-      if (!(await ensureStarterExists('emergency_contacts', id))) {
-        await handleSeedInitialData();
+      const ref = doc(db, 'emergency_contacts', id);
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        await updateDoc(ref, {
+          name: clampText(data.name, 80),
+          role: clampText(data.role, 80),
+          category: data.category,
+          phone: clampText(data.phone, 24),
+          whatsapp: clampText(data.whatsapp, 24),
+          availableHours: clampText(data.availableHours, 60),
+        });
+      } else {
+        await materializeCollectionStarters(
+          'emergency_contacts',
+          INITIAL_CONTACTS,
+          ({ id: _sid, ...rest }) => ({
+            ...rest,
+            createdAt: serverTimestamp(),
+          }),
+          id,
+          {
+            visibility: 'rt32_public',
+            name: clampText(data.name, 80),
+            role: clampText(data.role, 80),
+            category: data.category,
+            phone: clampText(data.phone, 24),
+            whatsapp: clampText(data.whatsapp, 24),
+            availableHours: clampText(data.availableHours, 60),
+            createdAt: serverTimestamp(),
+          },
+        );
       }
-      await updateDoc(doc(db, 'emergency_contacts', id), {
-        name: clampText(data.name, 80),
-        role: clampText(data.role, 80),
-        category: data.category,
-        phone: clampText(data.phone, 24),
-        whatsapp: clampText(data.whatsapp, 24),
-        availableHours: clampText(data.availableHours, 60),
-      });
+      await recordActivityLog('pengaturan', `Memperbarui kontak: ${data.name}`, data.role);
       pushToast('Kontak Diperbarui', data.name, 'success');
       return true;
     } catch (err) {
@@ -1338,10 +1549,29 @@ export default function App() {
   const handleDeleteContact = async (id: string) => {
     if (!user || !isAdmin) return;
     try {
-      if (!(await ensureStarterExists('emergency_contacts', id))) {
-        await handleSeedInitialData();
+      const ref = doc(db, 'emergency_contacts', id);
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        if (contacts.length <= 1) {
+          setClearedCollections((prev) => ({ ...prev, emergency_contacts: true }));
+        }
+        await deleteDoc(ref);
+      } else {
+        await materializeCollectionStarters(
+          'emergency_contacts',
+          INITIAL_CONTACTS,
+          ({ id: _sid, ...rest }) => ({
+            ...rest,
+            createdAt: serverTimestamp(),
+          }),
+          undefined,
+          undefined,
+          id,
+        );
+        if (contacts.length <= 1) {
+          setClearedCollections((prev) => ({ ...prev, emergency_contacts: true }));
+        }
       }
-      await deleteDoc(doc(db, 'emergency_contacts', id));
       pushToast('Kontak Dihapus', 'Kontak darurat telah dihapus.', 'info');
     } catch (err) {
       reportFirestoreFailure(err, OperationType.DELETE, `emergency_contacts/${id}`, 'Gagal Menghapus Kontak');
@@ -1391,30 +1621,42 @@ export default function App() {
     decision: 'verified' | 'rejected',
   ) => {
     if (!user || !isAdmin) return;
-    const batch = writeBatch(db);
-    batch.update(doc(db, 'dues_payments', payment.id), {
-      status: decision,
-      updatedAt: serverTimestamp(),
-    });
+    try {
+      const payRef = doc(db, 'dues_payments', payment.id);
+      const paySnap = await getDoc(payRef);
+      if (!paySnap.exists()) {
+        pushToast('Data Tidak Ditemukan', 'Catatan iuran ini sudah tidak tersedia.', 'warning');
+        return;
+      }
+      const currentStatus = (paySnap.data() as DuesPayment).status;
+      if (currentStatus !== 'pending') {
+        pushToast('Sudah Diproses', `Iuran ${payment.referenceCode} sudah berstatus ${currentStatus}.`, 'info');
+        return;
+      }
 
-    if (decision === 'verified') {
-      const txId = generateSafeId('tx');
-      batch.set(doc(db, 'cash_transactions', txId), {
-        visibility: 'rt32_public',
-        type: 'income',
-        category: 'iuran_warga',
-        title: clampText(`Iuran ${payment.month} — ${payment.residentName} (${payment.houseBlock})`, 120),
-        description: clampText(`Pembayaran digital ${payment.method} · Ref ${payment.referenceCode}`, 400),
-        amount: payment.amount,
-        month: payment.month,
-        recordedByUid: user.uid,
-        recordedByName: clampText(profile?.displayName || 'Bendahara RT 32', 80),
-        createdAt: serverTimestamp(),
+      const batch = writeBatch(db);
+      batch.update(payRef, {
+        status: decision,
         updatedAt: serverTimestamp(),
       });
-    }
 
-    try {
+      if (decision === 'verified') {
+        const txId = generateSafeId('tx');
+        batch.set(doc(db, 'cash_transactions', txId), {
+          visibility: 'rt32_public',
+          type: 'income',
+          category: 'iuran_warga',
+          title: clampText(`Iuran ${payment.month} — ${payment.residentName} (${payment.houseBlock})`, 120),
+          description: clampText(`Pembayaran digital ${payment.method} · Ref ${payment.referenceCode}`, 400),
+          amount: payment.amount,
+          month: payment.month,
+          recordedByUid: user.uid,
+          recordedByName: clampText(profile?.displayName || 'Bendahara RT 32', 80),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
       await batch.commit();
       await recordActivityLog(
         'kas',
@@ -1487,19 +1729,46 @@ export default function App() {
     },
   ): Promise<boolean> => {
     if (!user || !isAdmin) return false;
+    const recordedByName = clampText(profile?.displayName || 'Bendahara RT 32', 80);
     try {
-      if (!(await ensureStarterExists('cash_transactions', id))) {
-        await handleSeedInitialData();
+      const ref = doc(db, 'cash_transactions', id);
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        await updateDoc(ref, {
+          type: data.type,
+          category: data.category,
+          title: clampText(data.title, 120),
+          description: clampText(data.description, 400),
+          amount: data.amount,
+          month: data.month,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await materializeCollectionStarters(
+          'cash_transactions',
+          INITIAL_CASH,
+          ({ id: _sid, ...rest }) => ({
+            ...rest,
+            recordedByUid: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+          id,
+          {
+            visibility: 'rt32_public',
+            type: data.type,
+            category: data.category,
+            title: clampText(data.title, 120),
+            description: clampText(data.description, 400),
+            amount: data.amount,
+            month: data.month,
+            recordedByUid: user.uid,
+            recordedByName,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          },
+        );
       }
-      await updateDoc(doc(db, 'cash_transactions', id), {
-        type: data.type,
-        category: data.category,
-        title: clampText(data.title, 120),
-        description: clampText(data.description, 400),
-        amount: data.amount,
-        month: data.month,
-        updatedAt: serverTimestamp(),
-      });
       await recordActivityLog('kas', `Memperbarui transaksi kas: ${data.title}`);
       pushToast('Kas Diperbarui Real-Time', data.title, 'success');
       return true;
@@ -1512,10 +1781,31 @@ export default function App() {
   const handleDeleteCashTransaction = async (id: string) => {
     if (!user || !isAdmin) return;
     try {
-      if (!(await ensureStarterExists('cash_transactions', id))) {
-        await handleSeedInitialData();
+      const ref = doc(db, 'cash_transactions', id);
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        if (transactions.length <= 1) {
+          setClearedCollections((prev) => ({ ...prev, cash_transactions: true }));
+        }
+        await deleteDoc(ref);
+      } else {
+        await materializeCollectionStarters(
+          'cash_transactions',
+          INITIAL_CASH,
+          ({ id: _sid, ...rest }) => ({
+            ...rest,
+            recordedByUid: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+          undefined,
+          undefined,
+          id,
+        );
+        if (transactions.length <= 1) {
+          setClearedCollections((prev) => ({ ...prev, cash_transactions: true }));
+        }
       }
-      await deleteDoc(doc(db, 'cash_transactions', id));
       await recordActivityLog('kas', 'Menghapus transaksi kas RT');
       pushToast('Transaksi Dihapus', 'Saldo kas RT langsung diperbarui real-time.', 'info');
     } catch (err) {
@@ -1751,16 +2041,44 @@ export default function App() {
   ): Promise<boolean> => {
     if (!user || !isAdmin) return false;
     try {
-      if (!(await ensureStarterExists('forum_posts', postId))) {
-        await handleSeedInitialData();
+      const ref = doc(db, 'forum_posts', postId);
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        await updateDoc(ref, {
+          category: data.category,
+          title: clampText(data.title, 160),
+          content: clampText(data.content, 2000),
+          status: data.status,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await materializeCollectionStarters(
+          'forum_posts',
+          INITIAL_FORUM,
+          ({ id: _sid, ...rest }) => ({
+            ...rest,
+            replyCount: 0,
+            status: 'terbuka',
+            authorUid: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+          postId,
+          {
+            visibility: 'rt32_public',
+            authorUid: user.uid,
+            authorName: `${clampText(profile?.displayName || user.displayName || 'Pengurus', 50)} · ${clampText(profile?.houseBlock || 'RT 32', 20)}`,
+            authorRole: 'pengurus',
+            category: data.category,
+            title: clampText(data.title, 160),
+            content: clampText(data.content, 2000),
+            replyCount: 0,
+            status: data.status,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          },
+        );
       }
-      await updateDoc(doc(db, 'forum_posts', postId), {
-        category: data.category,
-        title: clampText(data.title, 160),
-        content: clampText(data.content, 2000),
-        status: data.status,
-        updatedAt: serverTimestamp(),
-      });
       await recordActivityLog('forum', `Mengedit topik forum: ${data.title}`);
       pushToast('Topik Diperbarui', data.title, 'success');
       return true;
@@ -1773,10 +2091,33 @@ export default function App() {
   const handleDeletePost = async (postId: string) => {
     if (!user || !isAdmin) return;
     try {
-      if (!(await ensureStarterExists('forum_posts', postId))) {
-        await handleSeedInitialData();
+      const ref = doc(db, 'forum_posts', postId);
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        if (forumPosts.length <= 1) {
+          setClearedCollections((prev) => ({ ...prev, forum_posts: true }));
+        }
+        await deleteDoc(ref);
+      } else {
+        await materializeCollectionStarters(
+          'forum_posts',
+          INITIAL_FORUM,
+          ({ id: _sid, ...rest }) => ({
+            ...rest,
+            replyCount: 0,
+            status: 'terbuka',
+            authorUid: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+          undefined,
+          undefined,
+          postId,
+        );
+        if (forumPosts.length <= 1) {
+          setClearedCollections((prev) => ({ ...prev, forum_posts: true }));
+        }
       }
-      await deleteDoc(doc(db, 'forum_posts', postId));
       if (expandedPostId === postId) setExpandedPostId(null);
       await recordActivityLog('forum', 'Menghapus topik forum warga');
       pushToast('Topik Dihapus', 'Diskusi forum telah dihapus.', 'info');
@@ -1787,39 +2128,55 @@ export default function App() {
 
   const handleCreateReply = async (postId: string, content: string): Promise<boolean> => {
     if (!user) return false;
-    if (!hasFirestorePublicData && postId === 'post_lampu_blok_c') {
-      pushToast(
-        'Menunggu Inisialisasi Data',
-        'Pengurus RT perlu mengklik "Inisialisasi Data RT 32" di Beranda agar diskusi contoh aktif di database.',
-        'warning',
-      );
-      return false;
-    }
-    const replyId = generateSafeId('rep');
-    const authorName = clampText(profile?.displayName || user.displayName || 'Warga RT 32', 80);
-    const authorRole = isAdmin ? 'pengurus' : 'warga';
-
-    const batch = writeBatch(db);
-    batch.set(doc(db, 'forum_posts', postId, 'replies', replyId), {
-      visibility: 'rt32_public',
-      postId,
-      authorUid: user.uid,
-      authorName,
-      authorRole,
-      content: clampText(content, 1200),
-      createdAt: serverTimestamp(),
-    });
-    batch.update(doc(db, 'forum_posts', postId), {
-      replyCount: increment(1),
-      updatedAt: serverTimestamp(),
-    });
-
     try {
+      const postSnap = await getDoc(doc(db, 'forum_posts', postId));
+      if (!postSnap.exists()) {
+        if (!isAdmin) {
+          pushToast(
+            'Menunggu Inisialisasi Data',
+            'Pengurus RT perlu mengklik "Inisialisasi Data RT 32" di Beranda agar diskusi contoh aktif di database.',
+            'warning',
+          );
+          return false;
+        }
+        await materializeCollectionStarters(
+          'forum_posts',
+          INITIAL_FORUM,
+          ({ id: _sid, ...rest }) => ({
+            ...rest,
+            replyCount: 0,
+            status: 'terbuka',
+            authorUid: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+        );
+      }
+
+      const replyId = generateSafeId('rep');
+      const authorName = clampText(profile?.displayName || user.displayName || 'Warga RT 32', 80);
+      const authorRole = isAdmin ? 'pengurus' : 'warga';
+
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'forum_posts', postId, 'replies', replyId), {
+        visibility: 'rt32_public',
+        postId,
+        authorUid: user.uid,
+        authorName,
+        authorRole,
+        content: clampText(content, 1200),
+        createdAt: serverTimestamp(),
+      });
+      batch.update(doc(db, 'forum_posts', postId), {
+        replyCount: increment(1),
+        updatedAt: serverTimestamp(),
+      });
+
       await batch.commit();
       await recordActivityLog('forum', 'Membalas topik diskusi warga');
       return true;
     } catch (err) {
-      reportFirestoreFailure(err, OperationType.WRITE, `forum_posts/${postId}/replies/${replyId}`, 'Gagal Mengirim Balasan');
+      reportFirestoreFailure(err, OperationType.WRITE, `forum_posts/${postId}/replies`, 'Gagal Mengirim Balasan');
       return false;
     }
   };
@@ -1841,8 +2198,22 @@ export default function App() {
   const handleDeleteReply = async (postId: string, replyId: string) => {
     if (!user || !isAdmin) return;
     try {
-      await deleteDoc(doc(db, 'forum_posts', postId, 'replies', replyId));
-      pushToast('Balasan Dihapus', 'Komentar telah dihapus.', 'info');
+      const postRef = doc(db, 'forum_posts', postId);
+      const replyRef = doc(db, 'forum_posts', postId, 'replies', replyId);
+      const postSnap = await getDoc(postRef);
+      const batch = writeBatch(db);
+      batch.delete(replyRef);
+      if (postSnap.exists()) {
+        const currentCount = Number((postSnap.data() as ForumPost).replyCount) || 0;
+        if (currentCount > 0) {
+          batch.update(postRef, {
+            replyCount: increment(-1),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+      await batch.commit();
+      pushToast('Balasan Dihapus', 'Komentar & jumlah balasan diperbarui.', 'info');
     } catch (err) {
       reportFirestoreFailure(err, OperationType.DELETE, `forum_posts/${postId}/replies/${replyId}`, 'Gagal Menghapus Balasan');
     }
@@ -1851,7 +2222,23 @@ export default function App() {
   const handleUpdatePostStatus = async (postId: string, status: ForumStatus) => {
     if (!user || !isAdmin) return;
     try {
-      await updateDoc(doc(db, 'forum_posts', postId), {
+      const ref = doc(db, 'forum_posts', postId);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) {
+        await materializeCollectionStarters(
+          'forum_posts',
+          INITIAL_FORUM,
+          ({ id: _sid, ...rest }) => ({
+            ...rest,
+            replyCount: 0,
+            status: 'terbuka',
+            authorUid: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+        );
+      }
+      await updateDoc(ref, {
         status,
         updatedAt: serverTimestamp(),
       });
@@ -1909,16 +2296,50 @@ export default function App() {
   ): Promise<boolean> => {
     if (!user || !isAdmin) return false;
     try {
-      if (!(await ensureStarterExists('polls', pollId))) {
-        await handleSeedInitialData();
+      const ref = doc(db, 'polls', pollId);
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        await updateDoc(ref, {
+          question: clampText(data.question, 200),
+          description: clampText(data.description, 600),
+          deadline: clampText(data.deadline, 40),
+          status: data.status,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        const starterPoll = INITIAL_POLLS.find((p) => p.id === pollId) || INITIAL_POLLS[0];
+        const zeroCounts: Record<string, number> = {};
+        starterPoll.options.forEach((o) => {
+          zeroCounts[o.id] = 0;
+        });
+        await materializeCollectionStarters(
+          'polls',
+          INITIAL_POLLS,
+          ({ id: _sid, ...rest }) => ({
+            ...rest,
+            totalVotes: 0,
+            optionCounts: { opt_1: 0, opt_2: 0, opt_3: 0 },
+            createdByUid: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+          pollId,
+          {
+            visibility: 'rt32_public',
+            question: clampText(data.question, 200),
+            description: clampText(data.description, 600),
+            options: starterPoll.options,
+            optionCounts: zeroCounts,
+            totalVotes: 0,
+            status: data.status,
+            deadline: clampText(data.deadline, 40),
+            createdByUid: user.uid,
+            createdByName: clampText(profile?.displayName || 'Pengurus RT 32', 80),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          },
+        );
       }
-      await updateDoc(doc(db, 'polls', pollId), {
-        question: clampText(data.question, 200),
-        description: clampText(data.description, 600),
-        deadline: clampText(data.deadline, 40),
-        status: data.status,
-        updatedAt: serverTimestamp(),
-      });
       await recordActivityLog('voting', `Mengedit voting: ${data.question}`);
       pushToast('Voting Diperbarui', data.question, 'success');
       return true;
@@ -1931,10 +2352,33 @@ export default function App() {
   const handleDeletePoll = async (pollId: string) => {
     if (!user || !isAdmin) return;
     try {
-      if (!(await ensureStarterExists('polls', pollId))) {
-        await handleSeedInitialData();
+      const ref = doc(db, 'polls', pollId);
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        if (polls.length <= 1) {
+          setClearedCollections((prev) => ({ ...prev, polls: true }));
+        }
+        await deleteDoc(ref);
+      } else {
+        await materializeCollectionStarters(
+          'polls',
+          INITIAL_POLLS,
+          ({ id: _sid, ...rest }) => ({
+            ...rest,
+            totalVotes: 0,
+            optionCounts: { opt_1: 0, opt_2: 0, opt_3: 0 },
+            createdByUid: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+          undefined,
+          undefined,
+          pollId,
+        );
+        if (polls.length <= 1) {
+          setClearedCollections((prev) => ({ ...prev, polls: true }));
+        }
       }
-      await deleteDoc(doc(db, 'polls', pollId));
       await recordActivityLog('voting', 'Menghapus voting warga');
       pushToast('Voting Dihapus', 'Jajak pendapat telah dihapus.', 'info');
     } catch (err) {
@@ -1953,28 +2397,44 @@ export default function App() {
   };
 
   const handleCastVote = async (poll: Poll, optionId: string) => {
-    if (!user) return;
-    if (!hasFirestorePublicData && poll.id === 'poll_cctv_blok') {
-      pushToast(
-        'Menunggu Inisialisasi Data',
-        'Pengurus RT perlu mengklik "Inisialisasi Data RT 32" di Beranda agar jajak pendapat aktif di database.',
-        'warning',
-      );
-      return;
-    }
-    const batch = writeBatch(db);
-    batch.set(doc(db, 'polls', poll.id, 'votes', user.uid), {
-      voterUid: user.uid,
-      optionId,
-      createdAt: serverTimestamp(),
-    });
-    batch.update(doc(db, 'polls', poll.id), {
-      [`optionCounts.${optionId}`]: increment(1),
-      totalVotes: increment(1),
-      updatedAt: serverTimestamp(),
-    });
-
+    if (!user || userVotes[poll.id] || poll.status !== 'aktif') return;
     try {
+      const pollSnap = await getDoc(doc(db, 'polls', poll.id));
+      if (!pollSnap.exists()) {
+        if (!isAdmin) {
+          pushToast(
+            'Menunggu Inisialisasi Data',
+            'Pengurus RT perlu mengklik "Inisialisasi Data RT 32" di Beranda agar jajak pendapat aktif di database.',
+            'warning',
+          );
+          return;
+        }
+        await materializeCollectionStarters(
+          'polls',
+          INITIAL_POLLS,
+          ({ id: _sid, ...rest }) => ({
+            ...rest,
+            totalVotes: 0,
+            optionCounts: { opt_1: 0, opt_2: 0, opt_3: 0 },
+            createdByUid: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+        );
+      }
+
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'polls', poll.id, 'votes', user.uid), {
+        voterUid: user.uid,
+        optionId,
+        createdAt: serverTimestamp(),
+      });
+      batch.update(doc(db, 'polls', poll.id), {
+        [`optionCounts.${optionId}`]: increment(1),
+        totalVotes: increment(1),
+        updatedAt: serverTimestamp(),
+      });
+
       await batch.commit();
       setUserVotes((prev) => ({ ...prev, [poll.id]: optionId }));
       await recordActivityLog('voting', `Memberikan suara pada: ${poll.question}`);
@@ -1987,7 +2447,23 @@ export default function App() {
   const handleTogglePollStatus = async (pollId: string, nextStatus: 'aktif' | 'ditutup') => {
     if (!user || !isAdmin) return;
     try {
-      await updateDoc(doc(db, 'polls', pollId), {
+      const ref = doc(db, 'polls', pollId);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) {
+        await materializeCollectionStarters(
+          'polls',
+          INITIAL_POLLS,
+          ({ id: _sid, ...rest }) => ({
+            ...rest,
+            totalVotes: 0,
+            optionCounts: { opt_1: 0, opt_2: 0, opt_3: 0 },
+            createdByUid: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+        );
+      }
+      await updateDoc(ref, {
         status: nextStatus,
         updatedAt: serverTimestamp(),
       });
@@ -2088,26 +2564,105 @@ export default function App() {
     }
   };
 
-  // --- REAL-TIME KEPENDUDUKAN (PENAMBAHAN & PENGURANGAN) ---
+  // --- REAL-TIME KEPENDUDUKAN (SINKRON DETERMINISTIK DARI BUKU INDUK) ---
+  const derivePopulationTotals = useCallback((list: ResidentRecord[]) => {
+    const active = list.filter((r) => r.status === 'aktif');
+    const inactive = list.filter((r) => r.status !== 'aktif');
+    const totalActiveResidents = active.reduce((s, r) => s + (Number(r.familyMembersCount) || 0), 0);
+    const totalHouseholds = active.length;
+    const totalRemoved =
+      inactive.reduce((s, r) => s + (Number(r.familyMembersCount) || 0) + (Number(r.removedMembers) || 0), 0) +
+      active.reduce((s, r) => s + (Number(r.removedMembers) || 0), 0);
+    const totalAdded = totalActiveResidents + totalRemoved;
+    return { totalActiveResidents, totalHouseholds, totalAdded, totalRemoved };
+  }, []);
+
+  const effectivePopulationStats = useMemo<PopulationStats>(() => {
+    if (isAdmin && residentsLoaded) {
+      const derived = derivePopulationTotals(residents);
+      return {
+        ...populationStats,
+        ...derived,
+        lastActionNote:
+          residents.length === 0
+            ? 'Belum ada data kependudukan tercatat'
+            : populationStats.lastActionNote || 'Tersinkron otomatis dengan Buku Induk',
+      };
+    }
+    return populationStats;
+  }, [isAdmin, residentsLoaded, residents, populationStats, derivePopulationTotals]);
+
+  // 1-time guarded Firestore reconciliation if stale population_stats diverges from Buku Induk
+  useEffect(() => {
+    if (!authReady || !user || !isAdmin || !residentsLoaded || !popStatsLoaded) return;
+    if (hasReconciledPopStatsRef.current) return;
+
+    const derived = derivePopulationTotals(residents);
+    const isDiverged =
+      populationStats.totalActiveResidents !== derived.totalActiveResidents ||
+      populationStats.totalHouseholds !== derived.totalHouseholds ||
+      populationStats.totalAdded !== derived.totalAdded ||
+      populationStats.totalRemoved !== derived.totalRemoved;
+
+    hasReconciledPopStatsRef.current = true;
+    if (!isDiverged) return;
+
+    const note =
+      residents.length === 0
+        ? 'Sinkronisasi otomatis: Buku Induk kosong (0 jiwa)'
+        : `Sinkronisasi otomatis dengan ${residents.length} catatan Buku Induk`;
+    void setDoc(doc(db, 'population_stats', 'rt32_summary'), {
+      visibility: 'rt32_public',
+      ...derived,
+      lastActionNote: clampText(note, 200),
+      updatedByName: clampText(profile?.displayName || user.displayName || 'Pengurus RT 32', 80),
+      updatedAt: serverTimestamp(),
+    }).catch(() => {
+      // Non-blocking sync; effectivePopulationStats still guarantees accurate UI
+    });
+  }, [
+    authReady,
+    user,
+    isAdmin,
+    residentsLoaded,
+    popStatsLoaded,
+    residents,
+    populationStats,
+    profile?.displayName,
+    derivePopulationTotals,
+  ]);
+
+  const handleReconcilePopulationStats = async () => {
+    if (!user || !isAdmin) return;
+    const derived = derivePopulationTotals(residents);
+    const note =
+      residents.length === 0
+        ? 'Sinkronisasi manual: Buku Induk kosong'
+        : `Sinkronisasi manual: ${derived.totalActiveResidents} jiwa aktif (${derived.totalHouseholds} KK)`;
+    try {
+      await setDoc(doc(db, 'population_stats', 'rt32_summary'), {
+        visibility: 'rt32_public',
+        ...derived,
+        lastActionNote: clampText(note, 200),
+        updatedByName: clampText(profile?.displayName || user.displayName || 'Pengurus RT 32', 80),
+        updatedAt: serverTimestamp(),
+      });
+      await recordActivityLog('kependudukan', 'Sinkronisasi ulang statistik kependudukan RT 32', note);
+      pushToast('Statistik Tersinkron', 'Semua angka kependudukan kini cocok dengan Buku Induk.', 'success');
+    } catch (err) {
+      reportFirestoreFailure(err, OperationType.WRITE, 'population_stats/rt32_summary', 'Gagal Sinkronisasi Statistik');
+    }
+  };
+
   const computeAndAttachStats = (
     batch: ReturnType<typeof writeBatch>,
     nextResidents: ResidentRecord[],
-    addedDelta: number,
-    removedDelta: number,
     note: string,
   ) => {
-    const active = nextResidents.filter((r) => r.status === 'aktif');
-    const totalActiveResidents = active.reduce((s, r) => s + r.familyMembersCount, 0);
-    const totalHouseholds = active.length;
-    const prevAdded = populationStats.totalAdded || 0;
-    const prevRemoved = populationStats.totalRemoved || 0;
-
+    const derived = derivePopulationTotals(nextResidents);
     batch.set(doc(db, 'population_stats', 'rt32_summary'), {
       visibility: 'rt32_public',
-      totalActiveResidents,
-      totalHouseholds,
-      totalAdded: Math.max(0, prevAdded + addedDelta),
-      totalRemoved: Math.max(0, prevRemoved + removedDelta),
+      ...derived,
       lastActionNote: clampText(note, 200),
       updatedByName: clampText(profile?.displayName || user?.displayName || 'Pengurus RT 32', 80),
       updatedAt: serverTimestamp(),
@@ -2134,9 +2689,12 @@ export default function App() {
 
     if (editingId) {
       const prev = residents.find((r) => r.id === editingId);
-      const prevCount = prev?.status === 'aktif' ? prev.familyMembersCount : 0;
-      const nextCount = data.status === 'aktif' ? data.familyMembersCount : 0;
-      const diff = nextCount - prevCount;
+      const prevRemoved = Number(prev?.removedMembers) || 0;
+      const memberDrop =
+        prev && prev.status === 'aktif' && data.status === 'aktif' && data.familyMembersCount < prev.familyMembersCount
+          ? prev.familyMembersCount - data.familyMembersCount
+          : 0;
+      const nextRemovedMembers = Math.min(200, prevRemoved + memberDrop);
 
       batch.update(doc(db, 'residents', editingId), {
         fullName: clampText(data.fullName, 100),
@@ -2145,9 +2703,10 @@ export default function App() {
         residentType: data.residentType,
         status: data.status,
         familyMembersCount: data.familyMembersCount,
+        removedMembers: nextRemovedMembers,
         phone: clampText(data.phone, 24),
         notes: clampText(data.notes, 300),
-        changeType: data.changeType,
+        changeType: data.status !== 'aktif' ? 'pengurangan' : data.changeType,
         recordedByUid: user.uid,
         recordedByName,
         updatedAt: serverTimestamp(),
@@ -2161,9 +2720,10 @@ export default function App() {
         residentType: data.residentType,
         status: data.status,
         familyMembersCount: data.familyMembersCount,
+        removedMembers: nextRemovedMembers,
         phone: data.phone,
         notes: data.notes,
-        changeType: data.changeType,
+        changeType: data.status !== 'aktif' ? 'pengurangan' : data.changeType,
         recordedByUid: user.uid,
         recordedByName,
       };
@@ -2171,9 +2731,9 @@ export default function App() {
       computeAndAttachStats(
         batch,
         nextList,
-        diff > 0 ? diff : 0,
-        diff < 0 ? Math.abs(diff) : 0,
-        `Pembaruan: ${data.fullName} (${data.houseBlock})`,
+        data.status !== 'aktif'
+          ? `Mutasi ${data.status}: ${data.fullName} (-${data.familyMembersCount} jiwa)`
+          : `Pembaruan: ${data.fullName} (${data.houseBlock})`,
       );
 
       try {
@@ -2195,6 +2755,7 @@ export default function App() {
         residentType: data.residentType,
         status: data.status,
         familyMembersCount: data.familyMembersCount,
+        removedMembers: 0,
         phone: clampText(data.phone, 24),
         notes: clampText(data.notes, 300),
         changeType: data.status === 'aktif' ? 'penambahan' : 'pengurangan',
@@ -2208,6 +2769,7 @@ export default function App() {
         residentType: newRecord.residentType,
         status: newRecord.status,
         familyMembersCount: newRecord.familyMembersCount,
+        removedMembers: 0,
         phone: newRecord.phone,
         notes: newRecord.notes,
         changeType: newRecord.changeType,
@@ -2221,15 +2783,21 @@ export default function App() {
       computeAndAttachStats(
         batch,
         nextList,
-        data.status === 'aktif' ? data.familyMembersCount : 0,
-        data.status !== 'aktif' ? data.familyMembersCount : 0,
-        `Penambahan: ${data.fullName} (+${data.familyMembersCount} jiwa)`,
+        data.status === 'aktif'
+          ? `Penambahan: ${data.fullName} (+${data.familyMembersCount} jiwa)`
+          : `Mutasi ${data.status}: ${data.fullName} (-${data.familyMembersCount} jiwa)`,
       );
 
       try {
         await batch.commit();
-        await recordActivityLog('kependudukan', `Penambahan penduduk: ${data.fullName} (${data.houseBlock})`, `+${data.familyMembersCount} jiwa`);
-        pushToast('Penduduk Ditambahkan', `${data.fullName} (+${data.familyMembersCount} jiwa) tercatat real-time.`, 'success');
+        await recordActivityLog(
+          'kependudukan',
+          data.status === 'aktif'
+            ? `Penambahan penduduk: ${data.fullName} (${data.houseBlock})`
+            : `Mutasi ${data.status}: ${data.fullName} (${data.houseBlock})`,
+          `${data.familyMembersCount} jiwa · ${data.status}`,
+        );
+        pushToast('Penduduk Ditambahkan', `${data.fullName} (${data.familyMembersCount} jiwa) tercatat real-time.`, 'success');
         return true;
       } catch (err) {
         reportFirestoreFailure(err, OperationType.CREATE, `residents/${id}`, 'Gagal Menambah Penduduk');
@@ -2245,36 +2813,35 @@ export default function App() {
     if (!user || !isAdmin) return;
     const batch = writeBatch(db);
     let nextCount = resident.familyMembersCount;
+    let nextRemovedMembers = Number(resident.removedMembers) || 0;
     let nextStatus = resident.status;
     let nextChange: ResidentChangeType = resident.changeType;
-    let addedDelta = 0;
-    let removedDelta = 0;
     let note = '';
 
     if (action === 'add_member') {
+      if (resident.familyMembersCount >= 30) return;
       nextCount = Math.min(30, resident.familyMembersCount + 1);
-      addedDelta = 1;
       nextChange = 'penambahan';
       note = `Penambahan +1 jiwa di ${resident.houseBlock} (${resident.fullName})`;
     } else if (action === 'remove_member') {
+      if (resident.familyMembersCount <= 1) return;
       nextCount = Math.max(1, resident.familyMembersCount - 1);
-      removedDelta = 1;
+      nextRemovedMembers = Math.min(200, nextRemovedMembers + 1);
       nextChange = 'pengurangan';
       note = `Pengurangan -1 jiwa di ${resident.houseBlock} (${resident.fullName})`;
     } else if (action === 'mark_moved') {
       nextStatus = 'pindah';
       nextChange = 'pengurangan';
-      removedDelta = resident.familyMembersCount;
       note = `Pindah keluar: ${resident.fullName} (-${resident.familyMembersCount} jiwa)`;
     } else if (action === 'reactivate') {
       nextStatus = 'aktif';
       nextChange = 'penambahan';
-      addedDelta = resident.familyMembersCount;
       note = `Aktif kembali: ${resident.fullName} (+${resident.familyMembersCount} jiwa)`;
     }
 
     batch.update(doc(db, 'residents', resident.id), {
       familyMembersCount: nextCount,
+      removedMembers: nextRemovedMembers,
       status: nextStatus,
       changeType: nextChange,
       updatedAt: serverTimestamp(),
@@ -2282,10 +2849,16 @@ export default function App() {
 
     const nextList = residents.map((r) =>
       r.id === resident.id
-        ? { ...r, familyMembersCount: nextCount, status: nextStatus, changeType: nextChange }
+        ? {
+            ...r,
+            familyMembersCount: nextCount,
+            removedMembers: nextRemovedMembers,
+            status: nextStatus,
+            changeType: nextChange,
+          }
         : r,
     );
-    computeAndAttachStats(batch, nextList, addedDelta, removedDelta, note);
+    computeAndAttachStats(batch, nextList, note);
 
     try {
       await batch.commit();
@@ -2301,14 +2874,16 @@ export default function App() {
     const batch = writeBatch(db);
     batch.delete(doc(db, 'residents', resident.id));
     const nextList = residents.filter((r) => r.id !== resident.id);
-    const removedDelta = resident.status === 'aktif' ? resident.familyMembersCount : 0;
-    const note = `Penghapusan data: ${resident.fullName} (${resident.houseBlock})`;
-    computeAndAttachStats(batch, nextList, 0, removedDelta, note);
+    const note =
+      nextList.length === 0
+        ? 'Buku Induk kosong setelah penghapusan data'
+        : `Penghapusan data: ${resident.fullName} (${resident.houseBlock})`;
+    computeAndAttachStats(batch, nextList, note);
 
     try {
       await batch.commit();
-      await recordActivityLog('kependudukan', note);
-      pushToast('Data Penduduk Dihapus', `${resident.fullName} dihapus secara real-time.`, 'info');
+      await recordActivityLog('kependudukan', `Menghapus data penduduk: ${resident.fullName} (${resident.houseBlock})`);
+      pushToast('Data Penduduk Dihapus', `${resident.fullName} dihapus & statistik disinkronkan.`, 'info');
     } catch (err) {
       reportFirestoreFailure(err, OperationType.DELETE, `residents/${resident.id}`, 'Gagal Menghapus Penduduk');
     }
@@ -2330,8 +2905,10 @@ export default function App() {
     try {
       const ref = doc(db, 'staff_invites', emailId);
       const snap = await getDoc(ref);
+      const batch = writeBatch(db);
+
       if (snap.exists()) {
-        await updateDoc(ref, {
+        batch.update(ref, {
           displayName: clampText(data.displayName, 80),
           houseBlock: clampText(data.houseBlock, 32),
           position: data.position,
@@ -2342,7 +2919,7 @@ export default function App() {
           updatedAt: serverTimestamp(),
         });
       } else {
-        await setDoc(ref, {
+        batch.set(ref, {
           email: emailId,
           displayName: clampText(data.displayName, 80),
           houseBlock: clampText(data.houseBlock, 32),
@@ -2356,6 +2933,29 @@ export default function App() {
           updatedAt: serverTimestamp(),
         });
       }
+
+      // Sync existing activated /admins/{uid} & /users/{uid} if matching email exists
+      const activeMember = staffMembers.find((m) => m.email.toLowerCase() === emailId && m.position !== 'super_admin');
+      if (activeMember) {
+        batch.update(doc(db, 'admins', activeMember.uid), {
+          displayName: clampText(data.displayName, 80),
+          position: data.position,
+          roleLabel: clampText(data.roleLabel, 60),
+          division: clampText(data.division, 60),
+          activationCode: clampText(data.accessCode, 32),
+          active: data.active,
+          updatedAt: serverTimestamp(),
+        });
+        const userSnap = await getDoc(doc(db, 'users', activeMember.uid));
+        if (userSnap.exists()) {
+          batch.update(doc(db, 'users', activeMember.uid), {
+            role: data.active ? 'pengurus' : 'warga',
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+
+      await batch.commit();
       await recordActivityLog('pengaturan', `Menetapkan login khusus ${data.roleLabel}`, emailId);
       pushToast('Akun Pengurus Disimpan', `${data.displayName} (${data.roleLabel}) siap login.`, 'success');
       return true;
@@ -2367,12 +2967,29 @@ export default function App() {
 
   const handleToggleStaffInvite = async (invite: StaffInvite) => {
     if (!user || !isSuperAdmin) return;
+    const nextActive = !invite.active;
     try {
-      await updateDoc(doc(db, 'staff_invites', invite.id), {
-        active: !invite.active,
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'staff_invites', invite.id), {
+        active: nextActive,
         updatedAt: serverTimestamp(),
       });
-      pushToast('Status Diperbarui', `${invite.email} kini ${!invite.active ? 'Aktif' : 'Nonaktif'}.`, 'info');
+      const member = staffMembers.find((m) => m.email.toLowerCase() === invite.email.toLowerCase() && m.position !== 'super_admin');
+      if (member) {
+        batch.update(doc(db, 'admins', member.uid), {
+          active: nextActive,
+          updatedAt: serverTimestamp(),
+        });
+        const userSnap = await getDoc(doc(db, 'users', member.uid));
+        if (userSnap.exists()) {
+          batch.update(doc(db, 'users', member.uid), {
+            role: nextActive ? 'pengurus' : 'warga',
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+      await batch.commit();
+      pushToast('Status Diperbarui', `${invite.email} kini ${nextActive ? 'Aktif' : 'Nonaktif'}.`, 'info');
     } catch (err) {
       reportFirestoreFailure(err, OperationType.UPDATE, `staff_invites/${invite.id}`, 'Gagal Mengubah Status');
     }
@@ -2390,12 +3007,29 @@ export default function App() {
 
   const handleToggleStaffMember = async (member: StaffMarker) => {
     if (!user || !isSuperAdmin) return;
+    const nextActive = !member.active;
     try {
-      await updateDoc(doc(db, 'admins', member.uid), {
-        active: !member.active,
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'admins', member.uid), {
+        active: nextActive,
         updatedAt: serverTimestamp(),
       });
-      pushToast('Hak Akses Diperbarui', `${member.displayName} kini ${!member.active ? 'Aktif' : 'Dibekukan'}.`, 'info');
+      const invEmail = member.email.toLowerCase();
+      if (invEmail && staffInvites.some((i) => i.id === invEmail)) {
+        batch.update(doc(db, 'staff_invites', invEmail), {
+          active: nextActive,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      const userSnap = await getDoc(doc(db, 'users', member.uid));
+      if (userSnap.exists()) {
+        batch.update(doc(db, 'users', member.uid), {
+          role: nextActive ? 'pengurus' : 'warga',
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+      pushToast('Hak Akses Diperbarui', `${member.displayName} kini ${nextActive ? 'Aktif' : 'Dibekukan'}.`, 'info');
     } catch (err) {
       reportFirestoreFailure(err, OperationType.UPDATE, `admins/${member.uid}`, 'Gagal Mengubah Akses Pengurus');
     }
@@ -2404,7 +3038,23 @@ export default function App() {
   const handleRevokeStaffMember = async (member: StaffMarker) => {
     if (!user || !isSuperAdmin) return;
     try {
-      await deleteDoc(doc(db, 'admins', member.uid));
+      const batch = writeBatch(db);
+      batch.delete(doc(db, 'admins', member.uid));
+      const invEmail = member.email.toLowerCase();
+      if (invEmail && staffInvites.some((i) => i.id === invEmail)) {
+        batch.update(doc(db, 'staff_invites', invEmail), {
+          active: false,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      const userSnap = await getDoc(doc(db, 'users', member.uid));
+      if (userSnap.exists()) {
+        batch.update(doc(db, 'users', member.uid), {
+          role: 'warga',
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
       pushToast('Akses Dicabut', `${member.displayName} dikembalikan menjadi Warga biasa.`, 'info');
     } catch (err) {
       reportFirestoreFailure(err, OperationType.DELETE, `admins/${member.uid}`, 'Gagal Mencabut Akses');
@@ -2423,6 +3073,9 @@ export default function App() {
         portalTagline: clampText(data.portalTagline, 120),
         heroTitle: clampText(data.heroTitle, 160),
         heroSubtitle: clampText(data.heroSubtitle, 400),
+        heroImageUrl: clampText(data.heroImageUrl || '', 350000),
+        heroImageCaption: clampText(data.heroImageCaption || '', 220),
+        logoUrl: clampText(data.logoUrl || '', 200000),
         rtWhatsapp: clampText(data.rtWhatsapp || '', 24),
         qrisNmid: clampText(data.qrisNmid || '', 60),
         vaBri: clampText(data.vaBri || '', 40),
@@ -2432,8 +3085,8 @@ export default function App() {
         updatedByName: clampText(profile?.displayName || 'Super Admin RT 32', 80),
         updatedAt: serverTimestamp(),
       });
-      await recordActivityLog('pengaturan', 'Super Admin memperbarui konfigurasi portal web secara real-time');
-      pushToast('Pengaturan Portal Diterapkan', 'Semua halaman langsung diperbarui real-time.', 'success');
+      await recordActivityLog('pengaturan', 'Super Admin memperbarui tampilan & konfigurasi portal web secara real-time');
+      pushToast('Pengaturan & Tampilan Diterapkan', 'Semua halaman langsung diperbarui real-time.', 'success');
       return true;
     } catch (err) {
       reportFirestoreFailure(err, OperationType.WRITE, 'site_settings/rt32_config', 'Gagal Menyimpan Pengaturan');
@@ -2445,7 +3098,7 @@ export default function App() {
     const archive = {
       exportedAt: new Date().toISOString(),
       neighborhood: siteSettings.portalName,
-      populationStats,
+      populationStats: effectivePopulationStats,
       residents: isAdmin ? residents : [],
       announcements,
       activities,
@@ -2508,9 +3161,19 @@ export default function App() {
               e.preventDefault();
               setActiveTab('beranda');
             }}
-            className="font-editorial text-base sm:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-50 whitespace-nowrap shrink-0 leading-none"
+            className="inline-flex items-center gap-2.5 min-w-0 shrink-0"
           >
-            {siteSettings.portalName}
+            {siteSettings.logoUrl && (
+              <img
+                src={siteSettings.logoUrl}
+                alt={`Logo ${siteSettings.portalName}`}
+                referrerPolicy="no-referrer"
+                className="w-8 h-8 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+              />
+            )}
+            <span className="font-editorial text-base sm:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-50 whitespace-nowrap shrink-0 leading-none">
+              {siteSettings.portalName}
+            </span>
           </a>
         </div>
 
@@ -2662,7 +3325,7 @@ export default function App() {
               isSuperAdmin={isSuperAdmin}
               isSignedIn={Boolean(user)}
               siteSettings={siteSettings}
-              populationStats={populationStats}
+              populationStats={effectivePopulationStats}
               netCashBalance={netCashBalance}
               announcements={announcements}
               activities={activities}
@@ -2686,6 +3349,7 @@ export default function App() {
               onDeleteContact={handleDeleteContact}
               onResolvePanic={handleResolvePanic}
               onDeletePanic={handleDeletePanic}
+              onSaveSiteSettings={handleSaveSiteSettings}
               onSeedInitialData={handleSeedInitialData}
               needsSeeding={!hasFirestorePublicData}
             />
@@ -2720,7 +3384,7 @@ export default function App() {
               isCoreLeadership={isCoreLeadership}
               staffMarker={staffMarker}
               onRequireLogin={() => setAuthModalOpen(true)}
-              populationStats={populationStats}
+              populationStats={effectivePopulationStats}
               residents={residents}
               staffInvites={staffInvites}
               staffMembers={staffMembers}
@@ -2728,6 +3392,7 @@ export default function App() {
               onAddOrUpdateResident={handleAddOrUpdateResident}
               onQuickMutateResident={handleQuickMutateResident}
               onDeleteResident={handleDeleteResident}
+              onReconcilePopulationStats={handleReconcilePopulationStats}
               onSaveStaffInvite={handleSaveStaffInvite}
               onToggleStaffInvite={handleToggleStaffInvite}
               onDeleteStaffInvite={handleDeleteStaffInvite}
@@ -2749,6 +3414,7 @@ export default function App() {
               onUpdateComplaint={handleUpdateComplaint}
               onEditComplaint={handleEditComplaint}
               onDeleteComplaint={handleDeleteComplaint}
+              onResolvePanic={handleResolvePanic}
               onDeletePanicAlert={handleDeletePanic}
               onEscalateToPoll={handleEscalateComplaintToPoll}
               onRecordRepairExpense={handleRecordRepairExpense}

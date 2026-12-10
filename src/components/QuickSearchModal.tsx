@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Search, X, ArrowRight } from 'lucide-react';
 import type {
   ActivityEvent,
@@ -57,6 +57,15 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
   residents,
 }) => {
   const [queryText, setQueryText] = useState('');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   const results = useMemo<SearchHit[]>(() => {
     const q = queryText.trim().toLowerCase();

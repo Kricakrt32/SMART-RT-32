@@ -1,13 +1,16 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowUpRight,
   BellRing,
   Calendar,
+  Camera,
+  ImagePlus,
   MapPin,
   MessageCircle,
   Pencil,
   Phone,
   Plus,
+  RotateCcw,
   Send,
   ShieldAlert,
   Trash2,
@@ -28,6 +31,7 @@ import type {
   SiteSettings,
 } from '../types';
 import { buildWhatsAppLink, formatDateTimeID, formatRupiah } from '../utils/format';
+import { compressImageFile } from '../utils/imageUpload';
 import heroCommunityImg from '../assets/images/hero_rt32_community_1796786241082.jpg';
 import activityGotongRoyongImg from '../assets/images/activity_gotong_royong_1796786240650.jpg';
 import activityPosKamlingImg from '../assets/images/activity_pos_kamling_1796786242225.jpg';
@@ -73,6 +77,7 @@ interface HomeViewProps {
     eventDate: string;
     eventTime: string;
     category: ActivityCategory;
+    imageUrl?: string;
   }) => Promise<boolean>;
   onUpdateActivity: (
     id: string,
@@ -83,6 +88,7 @@ interface HomeViewProps {
       eventDate: string;
       eventTime: string;
       category: ActivityCategory;
+      imageUrl?: string;
     },
   ) => Promise<boolean>;
   onDeleteActivity: (id: string) => Promise<void>;
@@ -108,6 +114,7 @@ interface HomeViewProps {
   onDeleteContact: (id: string) => Promise<void>;
   onResolvePanic: (alertId: string, nextStatus: 'ditangani' | 'selesai') => Promise<void>;
   onDeletePanic: (alertId: string) => Promise<void>;
+  onSaveSiteSettings: (data: Omit<SiteSettings, 'visibility' | 'updatedByName' | 'updatedAt'>) => Promise<boolean>;
   onSeedInitialData?: () => Promise<void>;
   needsSeeding: boolean;
 }
@@ -152,6 +159,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onDeleteContact,
   onResolvePanic,
   onDeletePanic,
+  onSaveSiteSettings,
   onSeedInitialData,
   needsSeeding,
 }) => {
@@ -171,6 +179,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [actDate, setActDate] = useState('');
   const [actTime, setActTime] = useState('');
   const [actCat, setActCat] = useState<ActivityCategory>('kerja_bakti');
+  const [actImageUrl, setActImageUrl] = useState('');
+  const [actImgUploading, setActImgUploading] = useState(false);
+  const [actImgError, setActImgError] = useState('');
+  const [busyAct, setBusyAct] = useState(false);
 
   const [showCntForm, setShowCntForm] = useState(false);
   const [editingCntId, setEditingCntId] = useState<string | null>(null);
@@ -180,9 +192,42 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [cntPhone, setCntPhone] = useState('');
   const [cntWa, setCntWa] = useState('');
   const [cntHours, setCntHours] = useState('24 Jam Siaga');
+  const [busyCnt, setBusyCnt] = useState(false);
 
   const [contactFilter, setContactFilter] = useState<'all' | ContactCategory>('all');
   const [heroImgError, setHeroImgError] = useState(false);
+
+  // Inline Super Admin Hero & Web Display Photo Editor
+  const [showHeroEditor, setShowHeroEditor] = useState(false);
+  const [editPortalName, setEditPortalName] = useState(siteSettings.portalName);
+  const [editHeroTitle, setEditHeroTitle] = useState(siteSettings.heroTitle);
+  const [editHeroSubtitle, setEditHeroSubtitle] = useState(siteSettings.heroSubtitle);
+  const [editHeroImageUrl, setEditHeroImageUrl] = useState(siteSettings.heroImageUrl || '');
+  const [editHeroCaption, setEditHeroCaption] = useState(
+    siteSettings.heroImageCaption ||
+      'Sinkronisasi real-time kas RT, kependudukan, pengaduan, dan pencadangan cloud otomatis',
+  );
+  const [editLogoUrl, setEditLogoUrl] = useState(siteSettings.logoUrl || '');
+  const [heroUploadBusy, setHeroUploadBusy] = useState(false);
+  const [logoUploadBusy, setLogoUploadBusy] = useState(false);
+  const [heroEditorError, setHeroEditorError] = useState('');
+  const [busyHeroSave, setBusyHeroSave] = useState(false);
+
+  useEffect(() => {
+    setHeroImgError(false);
+  }, [siteSettings.heroImageUrl]);
+
+  useEffect(() => {
+    setEditPortalName(siteSettings.portalName);
+    setEditHeroTitle(siteSettings.heroTitle);
+    setEditHeroSubtitle(siteSettings.heroSubtitle);
+    setEditHeroImageUrl(siteSettings.heroImageUrl || '');
+    setEditHeroCaption(
+      siteSettings.heroImageCaption ||
+        'Sinkronisasi real-time kas RT, kependudukan, pengaduan, dan pencadangan cloud otomatis',
+    );
+    setEditLogoUrl(siteSettings.logoUrl || '');
+  }, [siteSettings]);
 
   const filteredContacts = contacts.filter(
     (c) => contactFilter === 'all' || c.category === contactFilter,
@@ -233,6 +278,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
     setActDate(act.eventDate);
     setActTime(act.eventTime);
     setActCat(act.category);
+    setActImageUrl(act.imageUrl || '');
+    setActImgError('');
     setShowActForm(true);
   };
 
@@ -244,23 +291,117 @@ export const HomeView: React.FC<HomeViewProps> = ({
     setActDate('');
     setActTime('');
     setActCat('kerja_bakti');
+    setActImageUrl('');
+    setActImgError('');
     setShowActForm(false);
+  };
+
+  const handleActImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setActImgError('');
+    setActImgUploading(true);
+    try {
+      const compressed = await compressImageFile(file, {
+        maxWidth: 960,
+        maxHeight: 640,
+        maxChars: 250_000,
+      });
+      setActImageUrl(compressed);
+    } catch (err) {
+      setActImgError(err instanceof Error ? err.message : 'Gagal memproses foto kegiatan.');
+    } finally {
+      setActImgUploading(false);
+      e.target.value = '';
+    }
   };
 
   const handleActSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const payload = {
-      title: actTitle,
-      description: actDesc,
-      location: actLoc,
-      eventDate: actDate,
-      eventTime: actTime,
-      category: actCat,
-    };
-    const ok = editingActId
-      ? await onUpdateActivity(editingActId, payload)
-      : await onCreateActivity(payload);
-    if (ok) resetActForm();
+    setBusyAct(true);
+    try {
+      const payload = {
+        title: actTitle,
+        description: actDesc,
+        location: actLoc,
+        eventDate: actDate,
+        eventTime: actTime,
+        category: actCat,
+        imageUrl: actImageUrl.trim(),
+      };
+      const ok = editingActId
+        ? await onUpdateActivity(editingActId, payload)
+        : await onCreateActivity(payload);
+      if (ok) resetActForm();
+    } finally {
+      setBusyAct(false);
+    }
+  };
+
+  const handleHeroFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setHeroEditorError('');
+    setHeroUploadBusy(true);
+    try {
+      const compressed = await compressImageFile(file, {
+        maxWidth: 1200,
+        maxHeight: 800,
+        maxChars: 280_000,
+      });
+      setEditHeroImageUrl(compressed);
+    } catch (err) {
+      setHeroEditorError(err instanceof Error ? err.message : 'Gagal memproses foto Hero.');
+    } finally {
+      setHeroUploadBusy(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleLogoFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setHeroEditorError('');
+    setLogoUploadBusy(true);
+    try {
+      const compressed = await compressImageFile(file, {
+        maxWidth: 320,
+        maxHeight: 320,
+        maxChars: 120_000,
+      });
+      setEditLogoUrl(compressed);
+    } catch (err) {
+      setHeroEditorError(err instanceof Error ? err.message : 'Gagal memproses foto Logo.');
+    } finally {
+      setLogoUploadBusy(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleSaveHeroAppearance = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setHeroEditorError('');
+    setBusyHeroSave(true);
+    try {
+      const ok = await onSaveSiteSettings({
+        portalName: editPortalName,
+        portalTagline: siteSettings.portalTagline,
+        heroTitle: editHeroTitle,
+        heroSubtitle: editHeroSubtitle,
+        heroImageUrl: editHeroImageUrl.trim(),
+        heroImageCaption: editHeroCaption.trim(),
+        logoUrl: editLogoUrl.trim(),
+        rtWhatsapp: siteSettings.rtWhatsapp || '081234567832',
+        qrisNmid: siteSettings.qrisNmid || '',
+        vaBri: siteSettings.vaBri || '',
+        vaBca: siteSettings.vaBca || '',
+        bankAccountName: siteSettings.bankAccountName,
+        duesRates: siteSettings.duesRates,
+      });
+      if (ok) setShowHeroEditor(false);
+    } finally {
+      setBusyHeroSave(false);
+    }
   };
 
   const startEditContact = (c: EmergencyContact) => {
@@ -287,18 +428,23 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const handleCntSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const payload = {
-      name: cntName,
-      role: cntRole,
-      category: cntCat,
-      phone: cntPhone,
-      whatsapp: cntWa,
-      availableHours: cntHours,
-    };
-    const ok = editingCntId
-      ? await onUpdateContact(editingCntId, payload)
-      : await onCreateContact(payload);
-    if (ok) resetCntForm();
+    setBusyCnt(true);
+    try {
+      const payload = {
+        name: cntName,
+        role: cntRole,
+        category: cntCat,
+        phone: cntPhone,
+        whatsapp: cntWa,
+        availableHours: cntHours,
+      };
+      const ok = editingCntId
+        ? await onUpdateContact(editingCntId, payload)
+        : await onCreateContact(payload);
+      if (ok) resetCntForm();
+    } finally {
+      setBusyCnt(false);
+    }
   };
 
   return (
@@ -358,91 +504,294 @@ export const HomeView: React.FC<HomeViewProps> = ({
       )}
 
       {/* Executive Hero Split */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        <div className="lg:col-span-7 bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6 sm:p-8 flex flex-col justify-between gap-6">
-          <div className="space-y-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs font-semibold text-amber-700 dark:text-amber-400 tracking-wide">
-                {siteSettings.portalTagline}
+      <section className="space-y-4">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+          <div className="lg:col-span-7 bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6 sm:p-8 flex flex-col justify-between gap-6">
+            <div className="space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-amber-700 dark:text-amber-400 tracking-wide">
+                  {siteSettings.portalTagline}
+                </p>
+                {isSuperAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setShowHeroEditor((v) => !v)}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap"
+                  >
+                    <Camera className="w-3.5 h-3.5 shrink-0" />
+                    <span>{showHeroEditor ? 'Tutup Editor Tampilan' : 'Edit Foto & Tampilan Web'}</span>
+                  </button>
+                )}
+              </div>
+              <h1 className="font-editorial text-2xl sm:text-3xl lg:text-[38px] font-bold tracking-tight text-slate-900 dark:text-slate-50 text-balance leading-[1.18]">
+                {siteSettings.heroTitle}
+              </h1>
+              <p className="text-sm sm:text-[15px] text-slate-600 dark:text-slate-300 leading-relaxed max-w-2xl">
+                {siteSettings.heroSubtitle}
               </p>
-              {isSuperAdmin && (
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => onNavigate('keuangan')}
+                className="inline-flex items-center justify-center gap-2 h-10 px-5 text-sm font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] transition-colors whitespace-nowrap shrink-0 leading-none"
+              >
+                <Wallet className="w-4 h-4 shrink-0" />
+                <span>Bayar Iuran &amp; Kas</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('kependudukan')}
+                className="inline-flex items-center justify-center gap-2 h-10 px-4 text-sm font-semibold rounded-lg border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 leading-none"
+              >
+                <Users className="w-4 h-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
+                <span>Data Penduduk</span>
+              </button>
+              <button
+                type="button"
+                onClick={onOpenPanic}
+                className="inline-flex items-center justify-center gap-2 h-10 px-5 text-sm font-semibold rounded-lg bg-red-600 text-white hover:bg-red-700 transition-colors whitespace-nowrap shrink-0 leading-none"
+              >
+                <ShieldAlert className="w-4 h-4 shrink-0" />
+                <span>Tombol Panik SOS</span>
+              </button>
+              {isAdmin && needsSeeding && onSeedInitialData && (
                 <button
                   type="button"
-                  onClick={() => onNavigate('kependudukan')}
-                  className="text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap"
+                  onClick={onSeedInitialData}
+                  className="inline-flex items-center justify-center gap-2 h-10 px-4 text-sm font-medium rounded-lg border border-amber-600/40 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30 transition-colors whitespace-nowrap shrink-0 leading-none"
                 >
-                  Edit Teks Portal →
+                  Inisialisasi Data RT 32
                 </button>
               )}
             </div>
-            <h1 className="font-editorial text-2xl sm:text-3xl lg:text-[38px] font-bold tracking-tight text-slate-900 dark:text-slate-50 text-balance leading-[1.18]">
-              {siteSettings.heroTitle}
-            </h1>
-            <p className="text-sm sm:text-[15px] text-slate-600 dark:text-slate-300 leading-relaxed max-w-2xl">
-              {siteSettings.heroSubtitle}
-            </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 pt-1">
-            <button
-              type="button"
-              onClick={() => onNavigate('keuangan')}
-              className="inline-flex items-center justify-center gap-2 h-10 px-5 text-sm font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] transition-colors whitespace-nowrap shrink-0 leading-none"
-            >
-              <Wallet className="w-4 h-4 shrink-0" />
-              <span>Bayar Iuran &amp; Kas</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('kependudukan')}
-              className="inline-flex items-center justify-center gap-2 h-10 px-4 text-sm font-semibold rounded-lg border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 leading-none"
-            >
-              <Users className="w-4 h-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
-              <span>Data Penduduk</span>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenPanic}
-              className="inline-flex items-center justify-center gap-2 h-10 px-5 text-sm font-semibold rounded-lg bg-red-600 text-white hover:bg-red-700 transition-colors whitespace-nowrap shrink-0 leading-none"
-            >
-              <ShieldAlert className="w-4 h-4 shrink-0" />
-              <span>Tombol Panik SOS</span>
-            </button>
-            {isAdmin && needsSeeding && onSeedInitialData && (
+          <div className="lg:col-span-5 relative rounded-xl overflow-hidden border border-slate-200/90 dark:border-slate-800/80 min-h-[260px] lg:min-h-[320px] bg-slate-200 dark:bg-slate-900">
+            {!heroImgError ? (
+              <img
+                src={siteSettings.heroImageUrl || heroCommunityImg}
+                alt={`Balai Warga dan lingkungan hijau ${siteSettings.portalName}`}
+                referrerPolicy="no-referrer"
+                onError={() => setHeroImgError(true)}
+                className="absolute inset-0 w-full h-full object-cover"
+              />
+            ) : (
+              <div className="absolute inset-0 w-full h-full flex items-center justify-center p-6 bg-gradient-to-br from-emerald-950 to-slate-950 text-white">
+                <span className="font-editorial text-xl font-semibold">{siteSettings.portalName}</span>
+              </div>
+            )}
+            {isSuperAdmin && (
               <button
                 type="button"
-                onClick={onSeedInitialData}
-                className="inline-flex items-center justify-center gap-2 h-10 px-4 text-sm font-medium rounded-lg border border-amber-600/40 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30 transition-colors whitespace-nowrap shrink-0 leading-none"
+                onClick={() => setShowHeroEditor((v) => !v)}
+                className="absolute top-3 right-3 z-10 inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold rounded-lg bg-slate-950/75 hover:bg-slate-950 text-white border border-white/20 backdrop-blur-xs transition-colors whitespace-nowrap"
               >
-                Inisialisasi Data RT 32
+                <Camera className="w-3.5 h-3.5 shrink-0" />
+                <span>Ubah Foto</span>
               </button>
             )}
-          </div>
-        </div>
-
-        <div className="lg:col-span-5 relative rounded-xl overflow-hidden border border-slate-200/90 dark:border-slate-800/80 min-h-[260px] lg:min-h-[320px] bg-slate-200 dark:bg-slate-900">
-          {!heroImgError ? (
-            <img
-              src={heroCommunityImg}
-              alt={`Balai Warga dan lingkungan hijau ${siteSettings.portalName}`}
-              referrerPolicy="no-referrer"
-              onError={() => setHeroImgError(true)}
-              className="absolute inset-0 w-full h-full object-cover"
-            />
-          ) : (
-            <div className="absolute inset-0 w-full h-full flex items-center justify-center p-6 bg-gradient-to-br from-emerald-950 to-slate-950 text-white">
-              <span className="font-editorial text-xl font-semibold">{siteSettings.portalName}</span>
-            </div>
-          )}
-          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/25 to-transparent flex items-end p-6">
-            <div className="text-white space-y-1 min-w-0">
-              <div className="text-xs text-amber-300 font-medium">{siteSettings.portalName} · Balai Warga</div>
-              <div className="text-sm font-semibold leading-snug">
-                Sinkronisasi real-time kas RT, kependudukan, pengaduan, dan pencadangan cloud otomatis
+            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/25 to-transparent flex items-end p-6 pointer-events-none">
+              <div className="text-white space-y-1 min-w-0">
+                <div className="text-xs text-amber-300 font-medium">{siteSettings.portalName} · Balai Warga</div>
+                <div className="text-sm font-semibold leading-snug">
+                  {siteSettings.heroImageCaption ||
+                    'Sinkronisasi real-time kas RT, kependudukan, pengaduan, dan pencadangan cloud otomatis'}
+                </div>
               </div>
             </div>
           </div>
         </div>
+
+        {isSuperAdmin && showHeroEditor && (
+          <form
+            onSubmit={handleSaveHeroAppearance}
+            className="bg-white dark:bg-[#0D131F] border border-amber-300/80 dark:border-amber-900/60 rounded-xl p-5 sm:p-6 space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-editorial text-lg font-semibold text-slate-900 dark:text-slate-50">
+                  Editor Foto &amp; Tampilan Utama Portal (Super Admin)
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Unggah foto langsung dari HP/komputer atau tempel tautan gambar. Perubahan langsung tampil real-time untuk semua warga.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('kependudukan')}
+                className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap"
+              >
+                Pengaturan Pembayaran &amp; Tarif →
+              </button>
+            </div>
+
+            {heroEditorError && (
+              <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">
+                {heroEditorError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* Foto Hero */}
+              <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                    Foto Utama Beranda (Hero Banner)
+                  </span>
+                  {editHeroImageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setEditHeroImageUrl('')}
+                      className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-red-600"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Reset Bawaan</span>
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-3">
+                  <img
+                    src={editHeroImageUrl || heroCommunityImg}
+                    alt="Pratinjau foto Hero"
+                    referrerPolicy="no-referrer"
+                    className="w-24 h-16 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0 bg-slate-200"
+                  />
+                  <div className="flex-1 min-w-0 space-y-2">
+                    <label className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] cursor-pointer whitespace-nowrap">
+                      <ImagePlus className="w-3.5 h-3.5 shrink-0" />
+                      <span>{heroUploadBusy ? 'Mengompres...' : 'Upload Foto dari Perangkat'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleHeroFileUpload}
+                        className="sr-only"
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      value={editHeroImageUrl}
+                      onChange={(e) => setEditHeroImageUrl(e.target.value)}
+                      placeholder="Atau tempel URL foto (https://...)"
+                      className="w-full px-3 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                    />
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  maxLength={220}
+                  value={editHeroCaption}
+                  onChange={(e) => setEditHeroCaption(e.target.value)}
+                  placeholder="Keterangan singkat di atas foto beranda..."
+                  className="w-full px-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                />
+              </div>
+
+              {/* Logo & Teks Judul */}
+              <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                    Logo Portal &amp; Identitas Header
+                  </span>
+                  {editLogoUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setEditLogoUrl('')}
+                      className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-red-600"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Hapus Logo</span>
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-3">
+                  {editLogoUrl ? (
+                    <img
+                      src={editLogoUrl}
+                      alt="Pratinjau logo"
+                      referrerPolicy="no-referrer"
+                      className="w-12 h-12 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-12 h-12 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-center text-slate-400 shrink-0">
+                      <Camera className="w-4 h-4" />
+                    </div>
+                  )}
+                  <div className="flex-1 min-w-0 space-y-2">
+                    <label className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap">
+                      <ImagePlus className="w-3.5 h-3.5 shrink-0" />
+                      <span>{logoUploadBusy ? 'Mengompres...' : 'Upload Logo / Lambang RT'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleLogoFileUpload}
+                        className="sr-only"
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      value={editLogoUrl}
+                      onChange={(e) => setEditLogoUrl(e.target.value)}
+                      placeholder="Atau URL logo (https://...)"
+                      className="w-full px-3 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                    />
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={60}
+                  value={editPortalName}
+                  onChange={(e) => setEditPortalName(e.target.value)}
+                  placeholder="Nama Portal Web"
+                  className="w-full px-3 py-2 text-xs font-semibold rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              <input
+                type="text"
+                required
+                minLength={5}
+                maxLength={160}
+                value={editHeroTitle}
+                onChange={(e) => setEditHeroTitle(e.target.value)}
+                placeholder="Judul Utama Beranda"
+                className="px-3 py-2 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+              />
+              <input
+                type="text"
+                required
+                minLength={5}
+                maxLength={400}
+                value={editHeroSubtitle}
+                onChange={(e) => setEditHeroSubtitle(e.target.value)}
+                placeholder="Subjudul singkat beranda"
+                className="px-3 py-2 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowHeroEditor(false)}
+                className="h-9 px-4 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={busyHeroSave || heroUploadBusy || logoUploadBusy}
+                className="h-9 px-5 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-60"
+              >
+                {busyHeroSave ? 'Menyimpan...' : 'Simpan Foto & Tampilan Real-Time'}
+              </button>
+            </div>
+          </form>
+        )}
       </section>
 
       {/* Executive Cross-Module KPI Strip */}
@@ -792,6 +1141,50 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 placeholder="Deskripsi singkat kegiatan..."
                 className="w-full px-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
               />
+              <div className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    Foto Kegiatan (opsional)
+                  </span>
+                  {actImageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setActImageUrl('')}
+                      className="text-[11px] text-red-600 hover:underline"
+                    >
+                      Gunakan Foto Bawaan
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <label className="inline-flex items-center justify-center gap-1 h-8 px-2.5 text-[11px] font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap shrink-0">
+                    <ImagePlus className="w-3.5 h-3.5 shrink-0" />
+                    <span>{actImgUploading ? 'Memproses...' : 'Upload Foto'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleActImageUpload}
+                      className="sr-only"
+                    />
+                  </label>
+                  <input
+                    type="text"
+                    value={actImageUrl}
+                    onChange={(e) => setActImageUrl(e.target.value)}
+                    placeholder="Atau URL foto (https://...)"
+                    className="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                  />
+                </div>
+                {actImageUrl && (
+                  <img
+                    src={actImageUrl}
+                    alt="Pratinjau foto kegiatan"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-24 object-cover rounded-md border border-slate-200 dark:border-slate-700"
+                  />
+                )}
+                {actImgError && <p className="text-[11px] text-red-600">{actImgError}</p>}
+              </div>
               <div className="flex gap-2">
                 {editingActId && (
                   <button
@@ -804,9 +1197,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 )}
                 <button
                   type="submit"
-                  className="flex-1 h-9 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46]"
+                  disabled={busyAct || actImgUploading}
+                  className="flex-1 h-9 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] disabled:opacity-60"
                 >
-                  {editingActId ? 'Simpan Perubahan' : 'Simpan Kegiatan'}
+                  {busyAct ? 'Menyimpan...' : editingActId ? 'Simpan Perubahan' : 'Simpan Kegiatan'}
                 </button>
               </div>
             </form>
@@ -814,7 +1208,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
           <div className="space-y-4">
             {activities.map((act, index) => {
-              const imgPath = index % 2 === 0 ? activityGotongRoyongImg : activityPosKamlingImg;
+              const imgPath = act.imageUrl || (index % 2 === 0 ? activityGotongRoyongImg : activityPosKamlingImg);
               return (
                 <div
                   key={act.id}
@@ -936,6 +1330,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
             onSubmit={handleCntSubmit}
             className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
           >
+            <div className="sm:col-span-3 flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
+              <span>{editingCntId ? 'Edit Kontak Darurat / Pengurus' : 'Tambah Kontak Baru'}</span>
+              {editingCntId && (
+                <button
+                  type="button"
+                  onClick={resetCntForm}
+                  className="text-xs font-medium text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                >
+                  Batal Edit
+                </button>
+              )}
+            </div>
             <input
               type="text"
               required
@@ -987,9 +1393,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
               />
               <button
                 type="submit"
-                className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] shrink-0 whitespace-nowrap"
+                disabled={busyCnt}
+                className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] disabled:opacity-60 shrink-0 whitespace-nowrap"
               >
-                {editingCntId ? 'Perbarui' : 'Simpan'}
+                {busyCnt ? 'Menyimpan...' : editingCntId ? 'Perbarui' : 'Simpan'}
               </button>
             </div>
           </form>

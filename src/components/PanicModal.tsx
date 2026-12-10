@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AlertOctagon, MessageCircle, ShieldAlert, X } from 'lucide-react';
 import type { EmergencyType } from '../types';
 import { buildWhatsAppLink } from '../utils/format';
@@ -36,6 +36,18 @@ export const PanicModal: React.FC<PanicModalProps> = ({
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
   const [sentAlertUrl, setSentAlertUrl] = useState('');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSentAlertUrl('');
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 

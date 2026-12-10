@@ -113,6 +113,11 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
   const [editPollDeadline, setEditPollDeadline] = useState('');
   const [editPollStatus, setEditPollStatus] = useState<'aktif' | 'ditutup'>('aktif');
 
+  const [busyPost, setBusyPost] = useState(false);
+  const [busyReplyPostId, setBusyReplyPostId] = useState<string | null>(null);
+  const [busyPoll, setBusyPoll] = useState(false);
+  const [busyVotePollId, setBusyVotePollId] = useState<string | null>(null);
+
   const filteredPosts = useMemo(
     () => forumPosts.filter((p) => catFilter === 'all' || p.category === catFilter),
     [forumPosts, catFilter],
@@ -124,11 +129,17 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
       onRequireLogin();
       return;
     }
-    const ok = await onCreatePost({ category: postCat, title: postTitle, content: postContent });
-    if (ok) {
-      setPostTitle('');
-      setPostContent('');
-      setShowPostForm(false);
+    if (busyPost) return;
+    setBusyPost(true);
+    try {
+      const ok = await onCreatePost({ category: postCat, title: postTitle, content: postContent });
+      if (ok) {
+        setPostTitle('');
+        setPostContent('');
+        setShowPostForm(false);
+      }
+    } finally {
+      setBusyPost(false);
     }
   };
 
@@ -144,29 +155,40 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
       onRequireLogin();
       return;
     }
-    if (!replyDraft.trim()) return;
-    const ok = await onCreateReply(postId, replyDraft.trim());
-    if (ok) setReplyDraft('');
+    if (!replyDraft.trim() || busyReplyPostId) return;
+    setBusyReplyPostId(postId);
+    try {
+      const ok = await onCreateReply(postId, replyDraft.trim());
+      if (ok) setReplyDraft('');
+    } finally {
+      setBusyReplyPostId(null);
+    }
   };
 
   const handleCreatePoll = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busyPoll) return;
     const lines = pollOptionsText
       .split('\n')
       .map((l) => l.trim())
       .filter(Boolean)
       .slice(0, 6);
     if (lines.length < 2) return;
-    const ok = await onCreatePoll({
-      question: pollQuestion,
-      description: pollDesc,
-      options: lines,
-      deadline: pollDeadline,
-    });
-    if (ok) {
-      setPollQuestion('');
-      setPollDesc('');
-      setShowPollForm(false);
+    setBusyPoll(true);
+    try {
+      const ok = await onCreatePoll({
+        question: pollQuestion,
+        description: pollDesc,
+        options: lines,
+        deadline: pollDeadline,
+      });
+      if (ok) {
+        setPollQuestion('');
+        setPollDesc('');
+        setShowPollForm(false);
+      }
+    } finally {
+      setBusyPoll(false);
     }
   };
 
@@ -274,9 +296,10 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
               />
               <button
                 type="submit"
-                className="inline-flex items-center justify-center h-9 px-4 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] leading-none"
+                disabled={busyPost}
+                className="inline-flex items-center justify-center h-9 px-4 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] disabled:opacity-60 leading-none"
               >
-                Terbitkan Topik Diskusi
+                {busyPost ? 'Menerbitkan...' : 'Terbitkan Topik Diskusi'}
               </button>
             </form>
           )}
@@ -544,10 +567,11 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                           />
                           <button
                             type="submit"
-                            className="inline-flex items-center justify-center gap-1 h-9 px-3 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] whitespace-nowrap shrink-0 leading-none"
+                            disabled={busyReplyPostId === post.id}
+                            className="inline-flex items-center justify-center gap-1 h-9 px-3 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] disabled:opacity-60 whitespace-nowrap shrink-0 leading-none"
                           >
                             <Send className="w-3 h-3 shrink-0" />
-                            <span>Kirim</span>
+                            <span>{busyReplyPostId === post.id ? 'Mengirim...' : 'Kirim'}</span>
                           </button>
                         </form>
                       )}
@@ -623,9 +647,10 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                 />
                 <button
                   type="submit"
-                  className="inline-flex items-center justify-center h-9 px-4 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] whitespace-nowrap shrink-0 leading-none"
+                  disabled={busyPoll}
+                  className="inline-flex items-center justify-center h-9 px-4 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] disabled:opacity-60 whitespace-nowrap shrink-0 leading-none"
                 >
-                  Terbitkan
+                  {busyPoll ? 'Menerbitkan...' : 'Terbitkan'}
                 </button>
               </div>
             </form>
@@ -763,13 +788,20 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                         <button
                           key={opt.id}
                           type="button"
-                          disabled={!canVote}
-                          onClick={() => {
+                          disabled={!canVote || busyVotePollId === poll.id}
+                          onClick={async () => {
                             if (!isSignedIn) {
                               onRequireLogin();
                               return;
                             }
-                            if (canVote) onCastVote(poll, opt.id);
+                            if (canVote && !busyVotePollId) {
+                              setBusyVotePollId(poll.id);
+                              try {
+                                await onCastVote(poll, opt.id);
+                              } finally {
+                                setBusyVotePollId(null);
+                              }
+                            }
                           }}
                           className={`w-full text-left p-2.5 rounded-lg border transition-colors ${
                             isChosen

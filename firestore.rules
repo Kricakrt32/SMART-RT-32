@@ -76,6 +76,12 @@ service cloud.firestore {
       return val is string && val.size() == 7 && val.matches('^\\d{4}-\\d{2}$');
     }
 
+    function isImageRef(val, maxLen) {
+      return val is string
+        && val.size() <= maxLen
+        && (val == '' || val.matches('^https?://.*') || val.matches('^data:image/(jpeg|jpg|png|webp|gif);base64,.*'));
+    }
+
     // =========================================================================
     // Validation Blueprints (Anti-Update-Gap)
     // =========================================================================
@@ -134,13 +140,14 @@ service cloud.firestore {
 
     function isValidResidentRecord(data) {
       return data.keys().hasAll(['fullName', 'houseBlock', 'residentType', 'status', 'familyMembersCount', 'changeType', 'recordedByUid', 'recordedByName', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['fullName', 'houseBlock', 'kkNumber', 'residentType', 'status', 'familyMembersCount', 'phone', 'notes', 'changeType', 'recordedByUid', 'recordedByName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['fullName', 'houseBlock', 'kkNumber', 'residentType', 'status', 'familyMembersCount', 'removedMembers', 'phone', 'notes', 'changeType', 'recordedByUid', 'recordedByName', 'createdAt', 'updatedAt'])
         && isStr(data.fullName, 2, 100)
         && isStr(data.houseBlock, 1, 32)
         && (!('kkNumber' in data) || isStr(data.kkNumber, 0, 32))
         && data.residentType in ['tetap', 'kontrak']
         && data.status in ['aktif', 'pindah', 'meninggal']
         && data.familyMembersCount is number && data.familyMembersCount >= 1 && data.familyMembersCount <= 30
+        && (!('removedMembers' in data) || (data.removedMembers is number && data.removedMembers >= 0 && data.removedMembers <= 200))
         && (!('phone' in data) || isStr(data.phone, 0, 24))
         && (!('notes' in data) || isStr(data.notes, 0, 300))
         && data.changeType in ['penambahan', 'pembaruan', 'pengurangan']
@@ -165,12 +172,15 @@ service cloud.firestore {
 
     function isValidSiteSettings(data) {
       return data.keys().hasAll(['visibility', 'portalName', 'portalTagline', 'heroTitle', 'heroSubtitle', 'bankAccountName', 'duesRates', 'updatedByName', 'updatedAt'])
-        && data.keys().hasOnly(['visibility', 'portalName', 'portalTagline', 'heroTitle', 'heroSubtitle', 'rtWhatsapp', 'qrisNmid', 'vaBri', 'vaBca', 'bankAccountName', 'duesRates', 'updatedByName', 'updatedAt'])
+        && data.keys().hasOnly(['visibility', 'portalName', 'portalTagline', 'heroTitle', 'heroSubtitle', 'heroImageUrl', 'heroImageCaption', 'logoUrl', 'rtWhatsapp', 'qrisNmid', 'vaBri', 'vaBca', 'bankAccountName', 'duesRates', 'updatedByName', 'updatedAt'])
         && data.visibility == 'rt32_public'
         && isStr(data.portalName, 2, 60)
         && isStr(data.portalTagline, 2, 120)
         && isStr(data.heroTitle, 5, 160)
         && isStr(data.heroSubtitle, 5, 400)
+        && (!('heroImageUrl' in data) || isImageRef(data.heroImageUrl, 350000))
+        && (!('heroImageCaption' in data) || isStr(data.heroImageCaption, 0, 220))
+        && (!('logoUrl' in data) || isImageRef(data.logoUrl, 200000))
         && (!('rtWhatsapp' in data) || isStr(data.rtWhatsapp, 0, 24))
         && (!('qrisNmid' in data) || isStr(data.qrisNmid, 0, 60))
         && (!('vaBri' in data) || isStr(data.vaBri, 0, 40))
@@ -231,7 +241,7 @@ service cloud.firestore {
 
     function isValidActivityEvent(data) {
       return data.keys().hasAll(['visibility', 'title', 'description', 'location', 'eventDate', 'eventTime', 'category', 'organizerUid', 'organizerName', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['visibility', 'title', 'description', 'location', 'eventDate', 'eventTime', 'category', 'organizerUid', 'organizerName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['visibility', 'title', 'description', 'location', 'eventDate', 'eventTime', 'category', 'imageUrl', 'organizerUid', 'organizerName', 'createdAt', 'updatedAt'])
         && data.visibility == 'rt32_public'
         && isStr(data.title, 3, 120)
         && isStr(data.description, 5, 1000)
@@ -239,6 +249,7 @@ service cloud.firestore {
         && isStr(data.eventDate, 4, 40)
         && isStr(data.eventTime, 2, 40)
         && data.category in ['kerja_bakti', 'rapat_warga', 'sosial', 'keamanan', 'olahraga']
+        && (!('imageUrl' in data) || isImageRef(data.imageUrl, 350000))
         && isValidId(data.organizerUid)
         && isStr(data.organizerName, 1, 80)
         && data.createdAt is timestamp
@@ -503,12 +514,13 @@ service cloud.firestore {
         && isAdmin()
         && isValidResidentRecord(incoming())
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'houseBlock', 'kkNumber', 'residentType', 'status', 'familyMembersCount', 'removedMembers', 'phone', 'notes', 'changeType', 'recordedByUid', 'recordedByName', 'updatedAt']);
       allow delete: if isValidId(residentId) && isCoreLeadership();
     }
 
     match /population_stats/{statId} {
-      allow get: if isValidId(statId) && statId == 'rt32_summary' && existing().visibility == 'rt32_public';
+      allow get: if isValidId(statId) && statId == 'rt32_summary' && (resource == null || existing().visibility == 'rt32_public');
       allow list: if resource.data.visibility == 'rt32_public';
       allow create: if isValidId(statId)
         && statId == 'rt32_summary'
@@ -524,7 +536,7 @@ service cloud.firestore {
     }
 
     match /site_settings/{settingId} {
-      allow get: if isValidId(settingId) && settingId == 'rt32_config' && existing().visibility == 'rt32_public';
+      allow get: if isValidId(settingId) && settingId == 'rt32_config' && (resource == null || existing().visibility == 'rt32_public');
       allow list: if resource.data.visibility == 'rt32_public';
       allow create: if isValidId(settingId)
         && settingId == 'rt32_config'
@@ -540,7 +552,7 @@ service cloud.firestore {
     }
 
     match /dues_payments/{paymentId} {
-      allow get: if isValidId(paymentId) && isVerified() && (existing().uid == request.auth.uid || isAdmin());
+      allow get: if isValidId(paymentId) && isVerified() && (resource == null || existing().uid == request.auth.uid || isAdmin());
       allow list: if isVerified() && (resource.data.uid == request.auth.uid || isAdmin());
       allow create: if isValidId(paymentId)
         && isVerified()
@@ -568,7 +580,7 @@ service cloud.firestore {
     }
 
     match /cash_transactions/{txId} {
-      allow get: if isValidId(txId) && existing().visibility == 'rt32_public';
+      allow get: if isValidId(txId) && (resource == null || existing().visibility == 'rt32_public');
       allow list: if resource.data.visibility == 'rt32_public';
       allow create: if isValidId(txId)
         && isAdmin()
@@ -587,7 +599,7 @@ service cloud.firestore {
     }
 
     match /announcements/{announcementId} {
-      allow get: if isValidId(announcementId) && existing().visibility == 'rt32_public';
+      allow get: if isValidId(announcementId) && (resource == null || existing().visibility == 'rt32_public');
       allow list: if resource.data.visibility == 'rt32_public';
       allow create: if isValidId(announcementId)
         && isAdmin()
@@ -606,7 +618,7 @@ service cloud.firestore {
     }
 
     match /activities/{activityId} {
-      allow get: if isValidId(activityId) && existing().visibility == 'rt32_public';
+      allow get: if isValidId(activityId) && (resource == null || existing().visibility == 'rt32_public');
       allow list: if resource.data.visibility == 'rt32_public';
       allow create: if isValidId(activityId)
         && isAdmin()
@@ -620,12 +632,12 @@ service cloud.firestore {
         && incoming().organizerUid == existing().organizerUid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'location', 'eventDate', 'eventTime', 'category', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'location', 'eventDate', 'eventTime', 'category', 'imageUrl', 'updatedAt']);
       allow delete: if isValidId(activityId) && isAdmin();
     }
 
     match /emergency_contacts/{contactId} {
-      allow get: if isValidId(contactId) && existing().visibility == 'rt32_public';
+      allow get: if isValidId(contactId) && (resource == null || existing().visibility == 'rt32_public');
       allow list: if resource.data.visibility == 'rt32_public';
       allow create: if isValidId(contactId)
         && isAdmin()
@@ -640,7 +652,7 @@ service cloud.firestore {
     }
 
     match /complaints/{complaintId} {
-      allow get: if isValidId(complaintId) && isVerified() && (existing().reporterUid == request.auth.uid || existing().isPublic == true || isAdmin());
+      allow get: if isValidId(complaintId) && isVerified() && (resource == null || existing().reporterUid == request.auth.uid || existing().isPublic == true || isAdmin());
       allow list: if isVerified() && (resource.data.reporterUid == request.auth.uid || resource.data.isPublic == true || isAdmin());
       allow create: if isValidId(complaintId)
         && isVerified()
@@ -668,7 +680,7 @@ service cloud.firestore {
     }
 
     match /panic_alerts/{alertId} {
-      allow get: if isValidId(alertId) && isVerified() && (existing().reporterUid == request.auth.uid || isAdmin());
+      allow get: if isValidId(alertId) && isVerified() && (resource == null || existing().reporterUid == request.auth.uid || isAdmin());
       allow list: if isVerified() && (resource.data.reporterUid == request.auth.uid || isAdmin());
       allow create: if isValidId(alertId)
         && isVerified()
@@ -688,7 +700,7 @@ service cloud.firestore {
     }
 
     match /forum_posts/{postId} {
-      allow get: if isValidId(postId) && existing().visibility == 'rt32_public';
+      allow get: if isValidId(postId) && (resource == null || existing().visibility == 'rt32_public');
       allow list: if resource.data.visibility == 'rt32_public';
       allow create: if isValidId(postId)
         && isVerified()
@@ -721,7 +733,7 @@ service cloud.firestore {
       allow delete: if isValidId(postId) && isAdmin();
 
       match /replies/{replyId} {
-        allow get: if isValidId(postId) && isValidId(replyId) && existing().visibility == 'rt32_public';
+        allow get: if isValidId(postId) && isValidId(replyId) && (resource == null || existing().visibility == 'rt32_public');
         allow list: if resource.data.visibility == 'rt32_public';
         allow create: if isValidId(postId)
           && isValidId(replyId)
@@ -747,7 +759,7 @@ service cloud.firestore {
     }
 
     match /polls/{pollId} {
-      allow get: if isValidId(pollId) && existing().visibility == 'rt32_public';
+      allow get: if isValidId(pollId) && (resource == null || existing().visibility == 'rt32_public');
       allow list: if resource.data.visibility == 'rt32_public';
       allow create: if isValidId(pollId)
         && isAdmin()
@@ -793,7 +805,7 @@ service cloud.firestore {
     }
 
     match /guestbook_entries/{entryId} {
-      allow get: if isValidId(entryId) && isVerified() && (existing().recordedByUid == request.auth.uid || isAdmin());
+      allow get: if isValidId(entryId) && isVerified() && (resource == null || existing().recordedByUid == request.auth.uid || isAdmin());
       allow list: if isVerified() && (resource.data.recordedByUid == request.auth.uid || isAdmin());
       allow create: if isValidId(entryId)
         && isVerified()
@@ -821,7 +833,7 @@ service cloud.firestore {
     }
 
     match /activity_logs/{logId} {
-      allow get: if isValidId(logId) && isVerified() && (existing().visibility == 'rt32_public' || existing().actorUid == request.auth.uid || isAdmin());
+      allow get: if isValidId(logId) && isVerified() && (resource == null || existing().visibility == 'rt32_public' || existing().actorUid == request.auth.uid || isAdmin());
       allow list: if isVerified() && (resource.data.visibility == 'rt32_public' || resource.data.actorUid == request.auth.uid || isAdmin());
       allow create: if isValidId(logId)
         && isVerified()
@@ -833,7 +845,7 @@ service cloud.firestore {
     }
 
     match /cloud_backups/{backupId} {
-      allow get: if isValidId(backupId) && isVerified() && (existing().createdByUid == request.auth.uid || isAdmin());
+      allow get: if isValidId(backupId) && isVerified() && (resource == null || existing().createdByUid == request.auth.uid || isAdmin());
       allow list: if isVerified() && (resource.data.createdByUid == request.auth.uid || isAdmin());
       allow create: if isValidId(backupId)
         && isVerified()

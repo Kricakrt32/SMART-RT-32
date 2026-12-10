@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { MessageCircle, Pencil, Send, ShieldAlert, Trash2, Vote, Wallet } from 'lucide-react';
+import { CheckCircle2, Clock, MessageCircle, Pencil, Send, ShieldAlert, Trash2, Vote, Wallet } from 'lucide-react';
 import type { Complaint, ComplaintCategory, ComplaintStatus, PanicAlert } from '../types';
 import { buildWhatsAppLink, formatDateTimeID } from '../utils/format';
 
@@ -37,6 +37,7 @@ interface ComplaintsViewProps {
   ) => Promise<boolean>;
   onDeleteComplaint: (complaintId: string) => Promise<void>;
   onDeletePanicAlert: (alertId: string) => Promise<void>;
+  onResolvePanic?: (alertId: string, nextStatus: 'ditangani' | 'selesai') => Promise<void>;
   onEscalateToPoll: (complaint: Complaint) => Promise<void>;
   onRecordRepairExpense: (complaint: Complaint, amount: number) => Promise<void>;
   onOpenPanic: () => void;
@@ -68,6 +69,7 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
   onEditComplaint,
   onDeleteComplaint,
   onDeletePanicAlert,
+  onResolvePanic,
   onEscalateToPoll,
   onRecordRepairExpense,
   onOpenPanic,
@@ -85,6 +87,8 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
   const [responseDrafts, setResponseDrafts] = useState<Record<string, string>>({});
   const [repairAmounts, setRepairAmounts] = useState<Record<string, string>>({});
   const [activeRepairId, setActiveRepairId] = useState<string | null>(null);
+  const [busyActionId, setBusyActionId] = useState<string | null>(null);
+  const [busyPanicId, setBusyPanicId] = useState<string | null>(null);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
@@ -140,16 +144,22 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
 
   const handleSaveEdit = async (e: React.FormEvent, item: Complaint) => {
     e.preventDefault();
-    const ok = await onEditComplaint(item.id, {
-      title: editTitle,
-      description: editDesc,
-      category: editCat,
-      location: editLoc,
-      status: editStatus,
-      isPublic: editPublic,
-      adminResponse: responseDrafts[item.id] ?? item.adminResponse ?? '',
-    });
-    if (ok) setEditingId(null);
+    if (busyActionId) return;
+    setBusyActionId(item.id);
+    try {
+      const ok = await onEditComplaint(item.id, {
+        title: editTitle,
+        description: editDesc,
+        category: editCat,
+        location: editLoc,
+        status: editStatus,
+        isPublic: editPublic,
+        adminResponse: responseDrafts[item.id] ?? item.adminResponse ?? '',
+      });
+      if (ok) setEditingId(null);
+    } finally {
+      setBusyActionId(null);
+    }
   };
 
   return (
@@ -465,9 +475,10 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
                           </button>
                           <button
                             type="submit"
-                            className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#064E3B] text-white"
+                            disabled={busyActionId === item.id}
+                            className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#064E3B] text-white disabled:opacity-60"
                           >
-                            Simpan Edit
+                            {busyActionId === item.id ? 'Menyimpan...' : 'Simpan Edit'}
                           </button>
                         </div>
                       </div>
@@ -531,27 +542,39 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
                         <div className="flex flex-wrap gap-1.5 shrink-0">
                           <button
                             type="button"
-                            onClick={() =>
-                              onUpdateComplaint(
-                                item.id,
-                                'diproses',
-                                responseDrafts[item.id] ?? item.adminResponse ?? '',
-                              )
-                            }
-                            className="inline-flex items-center justify-center h-9 px-3 text-xs font-medium rounded-lg border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 whitespace-nowrap leading-none"
+                            disabled={busyActionId === item.id}
+                            onClick={async () => {
+                              setBusyActionId(item.id);
+                              try {
+                                await onUpdateComplaint(
+                                  item.id,
+                                  'diproses',
+                                  responseDrafts[item.id] ?? item.adminResponse ?? '',
+                                );
+                              } finally {
+                                setBusyActionId(null);
+                              }
+                            }}
+                            className="inline-flex items-center justify-center h-9 px-3 text-xs font-medium rounded-lg border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 disabled:opacity-60 whitespace-nowrap leading-none"
                           >
                             Proses
                           </button>
                           <button
                             type="button"
-                            onClick={() =>
-                              onUpdateComplaint(
-                                item.id,
-                                'selesai',
-                                responseDrafts[item.id] ?? item.adminResponse ?? '',
-                              )
-                            }
-                            className="inline-flex items-center justify-center h-9 px-3 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] whitespace-nowrap leading-none"
+                            disabled={busyActionId === item.id}
+                            onClick={async () => {
+                              setBusyActionId(item.id);
+                              try {
+                                await onUpdateComplaint(
+                                  item.id,
+                                  'selesai',
+                                  responseDrafts[item.id] ?? item.adminResponse ?? '',
+                                );
+                              } finally {
+                                setBusyActionId(null);
+                              }
+                            }}
+                            className="inline-flex items-center justify-center h-9 px-3 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] disabled:opacity-60 whitespace-nowrap leading-none"
                           >
                             Selesai
                           </button>
@@ -562,8 +585,16 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs pt-1">
                         <button
                           type="button"
-                          onClick={() => onEscalateToPoll(item)}
-                          className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400 hover:underline font-medium whitespace-nowrap"
+                          disabled={busyActionId === item.id}
+                          onClick={async () => {
+                            setBusyActionId(item.id);
+                            try {
+                              await onEscalateToPoll(item);
+                            } finally {
+                              setBusyActionId(null);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400 hover:underline font-medium whitespace-nowrap disabled:opacity-60"
                         >
                           <Vote className="w-3.5 h-3.5 shrink-0" />
                           <span>Ajukan ke Voting Warga</span>
@@ -594,16 +625,23 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
                           />
                           <button
                             type="button"
+                            disabled={busyActionId === item.id}
                             onClick={async () => {
                               const amt = Number(repairAmounts[item.id]);
                               if (amt > 0) {
-                                await onRecordRepairExpense(item, amt);
-                                setActiveRepairId(null);
+                                setBusyActionId(item.id);
+                                try {
+                                  await onRecordRepairExpense(item, amt);
+                                  setActiveRepairId(null);
+                                  setRepairAmounts((prev) => ({ ...prev, [item.id]: '' }));
+                                } finally {
+                                  setBusyActionId(null);
+                                }
                               }
                             }}
-                            className="inline-flex items-center justify-center h-9 px-3 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] whitespace-nowrap shrink-0 leading-none"
+                            className="inline-flex items-center justify-center h-9 px-3 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] disabled:opacity-60 whitespace-nowrap shrink-0 leading-none"
                           >
-                            Catat Pengeluaran
+                            {busyActionId === item.id ? 'Mencatat...' : 'Catat Pengeluaran'}
                           </button>
                         </div>
                       )}
@@ -634,14 +672,68 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{alert.message}</p>
                   )}
                 </div>
-                <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400 font-mono-num">
-                  <span>{alert.status.toUpperCase()} · {formatDateTimeID(alert.createdAt)}</span>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400 font-mono-num">
+                  <span
+                    className={`font-semibold ${
+                      alert.status === 'selesai'
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : alert.status === 'ditangani'
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : 'text-red-600 dark:text-red-400'
+                    }`}
+                  >
+                    {alert.status.toUpperCase()} · {formatDateTimeID(alert.createdAt)}
+                  </span>
+                  {isAdmin && onResolvePanic && alert.status === 'aktif' && (
+                    <button
+                      type="button"
+                      disabled={busyPanicId === alert.id}
+                      onClick={async () => {
+                        setBusyPanicId(alert.id);
+                        try {
+                          await onResolvePanic(alert.id, 'ditangani');
+                        } finally {
+                          setBusyPanicId(null);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-sans font-medium rounded border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 disabled:opacity-50 whitespace-nowrap"
+                    >
+                      <Clock className="w-3 h-3" />
+                      <span>Ditangani</span>
+                    </button>
+                  )}
+                  {isAdmin && onResolvePanic && alert.status !== 'selesai' && (
+                    <button
+                      type="button"
+                      disabled={busyPanicId === alert.id}
+                      onClick={async () => {
+                        setBusyPanicId(alert.id);
+                        try {
+                          await onResolvePanic(alert.id, 'selesai');
+                        } finally {
+                          setBusyPanicId(null);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-sans font-semibold rounded bg-[#064E3B] text-white hover:bg-[#065F46] disabled:opacity-50 whitespace-nowrap"
+                    >
+                      <CheckCircle2 className="w-3 h-3" />
+                      <span>Selesai</span>
+                    </button>
+                  )}
                   {isAdmin && (
                     <button
                       type="button"
-                      onClick={() => onDeletePanicAlert(alert.id)}
+                      disabled={busyPanicId === alert.id}
+                      onClick={async () => {
+                        setBusyPanicId(alert.id);
+                        try {
+                          await onDeletePanicAlert(alert.id);
+                        } finally {
+                          setBusyPanicId(null);
+                        }
+                      }}
                       title="Hapus Riwayat Panik"
-                      className="p-1 rounded text-slate-400 hover:text-red-600"
+                      className="p-1 rounded text-slate-400 hover:text-red-600 disabled:opacity-50"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>

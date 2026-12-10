@@ -176,8 +176,8 @@ export const INITIAL_FORUM: Omit<ForumPost, 'createdAt' | 'updatedAt'>[] = [
     category: 'tanya_pengurus',
     title: 'Jadwal Penggantian Lampu PJU di Gang C2',
     content: 'Mohon info Pak RT, lampu PJU di sudut Gang C2 agak redup saat malam hari. Kapan teknisi dijadwalkan mengecek?',
-    replyCount: 1,
-    status: 'terjawab',
+    replyCount: 0,
+    status: 'terbuka',
   },
 ];
 
@@ -209,6 +209,9 @@ export const DEFAULT_SITE_SETTINGS = {
   heroTitle: 'Tata Kelola Warga Modern, Kas Transparan, dan Keamanan Terintegrasi',
   heroSubtitle:
     'Ekosistem digital terpadu untuk pembayaran iuran QRIS & Virtual Account, laporan keuangan real-time berstandar audit, pengaduan berintegrasi WhatsApp, tombol panik 24 jam, kependudukan real-time, musyawarah warga, dan buku tamu digital.',
+  heroImageUrl: '',
+  heroImageCaption: 'Sinkronisasi real-time kas RT, kependudukan, pengaduan, dan pencadangan cloud otomatis',
+  logoUrl: '',
   rtWhatsapp: '081234567832',
   qrisNmid: 'ID102003200032',
   vaBri: '888320001928374',
@@ -225,11 +228,11 @@ export const DEFAULT_SITE_SETTINGS = {
 
 export const DEFAULT_POPULATION_STATS = {
   visibility: 'rt32_public' as const,
-  totalActiveResidents: 158,
-  totalHouseholds: 42,
-  totalAdded: 4,
-  totalRemoved: 1,
-  lastActionNote: 'Data awal kependudukan RT 32',
+  totalActiveResidents: 0,
+  totalHouseholds: 0,
+  totalAdded: 0,
+  totalRemoved: 0,
+  lastActionNote: 'Belum ada data kependudukan tercatat',
   updatedByName: 'Pengurus RT 32',
 };
 

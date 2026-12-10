@@ -62,6 +62,7 @@ export interface ResidentRecord {
   residentType: ResidentType;
   status: ResidentStatus;
   familyMembersCount: number;
+  removedMembers?: number;
   phone?: string;
   notes?: string;
   changeType: ResidentChangeType;
@@ -88,6 +89,9 @@ export interface SiteSettings {
   portalTagline: string;
   heroTitle: string;
   heroSubtitle: string;
+  heroImageUrl?: string;
+  heroImageCaption?: string;
+  logoUrl?: string;
   rtWhatsapp?: string;
   qrisNmid?: string;
   vaBri?: string;
@@ -193,6 +197,7 @@ export interface ActivityEvent {
   eventDate: string;
   eventTime: string;
   category: ActivityCategory;
+  imageUrl?: string;
   organizerUid: string;
   organizerName: string;
   createdAt?: unknown;

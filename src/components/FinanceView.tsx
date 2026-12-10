@@ -124,6 +124,8 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
   const [txDesc, setTxDesc] = useState('');
   const [txAmount, setTxAmount] = useState('');
   const [txMonth, setTxMonth] = useState(getCurrentMonthKey());
+  const [busyTx, setBusyTx] = useState(false);
+  const [busyVerifyId, setBusyVerifyId] = useState<string | null>(null);
 
   const [ledgerFilter, setLedgerFilter] = useState<'all' | CashType>('all');
 
@@ -235,6 +237,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
 
   const handleTxSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busyTx) return;
     const numeric = Number(txAmount);
     if (!numeric || numeric <= 0) return;
     const payload = {
@@ -245,10 +248,15 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
       amount: numeric,
       month: txMonth,
     };
-    const ok = editingTxId
-      ? await onUpdateCashTransaction(editingTxId, payload)
-      : await onAddCashTransaction(payload);
-    if (ok) resetTxForm();
+    setBusyTx(true);
+    try {
+      const ok = editingTxId
+        ? await onUpdateCashTransaction(editingTxId, payload)
+        : await onAddCashTransaction(payload);
+      if (ok) resetTxForm();
+    } finally {
+      setBusyTx(false);
+    }
   };
 
   const virtualAccountNumber =
@@ -613,9 +621,14 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                 )}
                 <button
                   type="submit"
-                  className="flex-1 py-2 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46]"
+                  disabled={busyTx}
+                  className="flex-1 py-2 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] disabled:opacity-60"
                 >
-                  {editingTxId ? 'Simpan Perubahan Kas' : 'Simpan ke Buku Kas Transparan'}
+                  {busyTx
+                    ? 'Menyimpan...'
+                    : editingTxId
+                      ? 'Simpan Perubahan Kas'
+                      : 'Simpan ke Buku Kas Transparan'}
                 </button>
               </div>
             </form>
@@ -778,17 +791,33 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                           <>
                             <button
                               type="button"
-                              onClick={() => onVerifyDuesPayment(pay, 'verified')}
+                              disabled={busyVerifyId === pay.id}
+                              onClick={async () => {
+                                setBusyVerifyId(pay.id);
+                                try {
+                                  await onVerifyDuesPayment(pay, 'verified');
+                                } finally {
+                                  setBusyVerifyId(null);
+                                }
+                              }}
                               title="Verifikasi & Catat ke Kas"
-                              className="inline-flex items-center justify-center w-8 h-8 rounded-md text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/50 shrink-0"
+                              className="inline-flex items-center justify-center w-8 h-8 rounded-md text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/50 disabled:opacity-50 shrink-0"
                             >
                               <CheckCircle2 className="w-4 h-4" />
                             </button>
                             <button
                               type="button"
-                              onClick={() => onVerifyDuesPayment(pay, 'rejected')}
+                              disabled={busyVerifyId === pay.id}
+                              onClick={async () => {
+                                setBusyVerifyId(pay.id);
+                                try {
+                                  await onVerifyDuesPayment(pay, 'rejected');
+                                } finally {
+                                  setBusyVerifyId(null);
+                                }
+                              }}
                               title="Tolak Pembayaran"
-                              className="inline-flex items-center justify-center w-8 h-8 rounded-md text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/50 shrink-0"
+                              className="inline-flex items-center justify-center w-8 h-8 rounded-md text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/50 disabled:opacity-50 shrink-0"
                             >
                               <XCircle className="w-4 h-4" />
                             </button>
@@ -797,9 +826,17 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                         {(isSuperAdmin || isAdmin) && (
                           <button
                             type="button"
-                            onClick={() => onDeleteDuesPayment(pay.id)}
+                            disabled={busyVerifyId === pay.id}
+                            onClick={async () => {
+                              setBusyVerifyId(pay.id);
+                              try {
+                                await onDeleteDuesPayment(pay.id);
+                              } finally {
+                                setBusyVerifyId(null);
+                              }
+                            }}
                             title="Hapus Catatan Iuran"
-                            className="inline-flex items-center justify-center w-8 h-8 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/50 shrink-0"
+                            className="inline-flex items-center justify-center w-8 h-8 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/50 disabled:opacity-50 shrink-0"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>

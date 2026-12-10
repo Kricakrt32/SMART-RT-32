@@ -32,10 +32,17 @@ export const FinanceCharts: React.FC<FinanceChartsProps> = ({
     if (!byMonth.has(selectedMonth)) {
       byMonth.set(selectedMonth, { income: 0, expense: 0 });
     }
-    return Array.from(byMonth.entries())
-      .sort(([a], [b]) => a.localeCompare(b))
-      .slice(-6)
-      .map(([month, vals]) => ({ month, ...vals }));
+    const sorted = Array.from(byMonth.entries()).sort(([a], [b]) => a.localeCompare(b));
+    let sliced = sorted.slice(-6);
+    if (!sliced.some(([m]) => m === selectedMonth)) {
+      const selEntry = sorted.find(([m]) => m === selectedMonth);
+      if (selEntry) {
+        sliced = [selEntry, ...sorted.filter(([m]) => m !== selectedMonth).slice(-5)].sort(([a], [b]) =>
+          a.localeCompare(b),
+        );
+      }
+    }
+    return sliced.map(([month, vals]) => ({ month, ...vals }));
   }, [transactions, selectedMonth]);
 
   const maxMonthlyVal = useMemo(() => {
@@ -91,8 +98,8 @@ export const FinanceCharts: React.FC<FinanceChartsProps> = ({
 
         <div className="grid grid-cols-3 sm:grid-cols-6 gap-3 items-end pt-2 min-h-[170px]">
           {monthlySeries.map((item) => {
-            const incH = Math.max(6, Math.round((item.income / maxMonthlyVal) * 116));
-            const expH = Math.max(6, Math.round((item.expense / maxMonthlyVal) * 116));
+            const incH = item.income > 0 ? Math.max(8, Math.round((item.income / maxMonthlyVal) * 116)) : 2;
+            const expH = item.expense > 0 ? Math.max(8, Math.round((item.expense / maxMonthlyVal) * 116)) : 2;
             const isSelected = item.month === selectedMonth;
             return (
               <div
@@ -106,12 +113,16 @@ export const FinanceCharts: React.FC<FinanceChartsProps> = ({
                 <div className="h-32 flex items-end justify-center gap-1.5">
                   <div
                     title={`Pemasukan: ${formatRupiah(item.income)}`}
-                    className="w-3.5 rounded-t-sm bg-emerald-600 dark:bg-emerald-500 transition-all"
+                    className={`w-3.5 rounded-t-sm bg-emerald-600 dark:bg-emerald-500 transition-all ${
+                      item.income === 0 ? 'opacity-25' : ''
+                    }`}
                     style={{ height: `${incH}px` }}
                   />
                   <div
                     title={`Pengeluaran: ${formatRupiah(item.expense)}`}
-                    className="w-3.5 rounded-t-sm bg-amber-600 dark:bg-amber-500 transition-all"
+                    className={`w-3.5 rounded-t-sm bg-amber-600 dark:bg-amber-500 transition-all ${
+                      item.expense === 0 ? 'opacity-25' : ''
+                    }`}
                     style={{ height: `${expH}px` }}
                   />
                 </div>

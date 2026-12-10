@@ -1,10 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Camera,
   Download,
   FileSpreadsheet,
+  ImagePlus,
   Minus,
   Pencil,
   Plus,
+  RefreshCw,
+  RotateCcw,
   Search,
   Settings2,
   ShieldCheck,
@@ -28,6 +32,8 @@ import type {
 import { STAFF_POSITION_OPTIONS } from '../data/seedData';
 import { formatDateTimeID } from '../utils/format';
 import { exportResidentsExcel, exportResidentsPDF } from '../utils/exportReports';
+import { compressImageFile } from '../utils/imageUpload';
+import heroCommunityImg from '../assets/images/hero_rt32_community_1796786241082.jpg';
 
 interface ResidentsStaffViewProps {
   isSignedIn: boolean;
@@ -60,6 +66,7 @@ interface ResidentsStaffViewProps {
     action: 'add_member' | 'remove_member' | 'mark_moved' | 'reactivate',
   ) => Promise<void>;
   onDeleteResident: (resident: ResidentRecord) => Promise<void>;
+  onReconcilePopulationStats?: () => Promise<void>;
   onSaveStaffInvite: (data: {
     email: string;
     displayName: string;
@@ -98,6 +105,7 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
   onAddOrUpdateResident,
   onQuickMutateResident,
   onDeleteResident,
+  onReconcilePopulationStats,
   onSaveStaffInvite,
   onToggleStaffInvite,
   onDeleteStaffInvite,
@@ -120,6 +128,8 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
   const [resFilterStatus, setResFilterStatus] = useState<'all' | ResidentStatus>('all');
   const [resSearch, setResSearch] = useState('');
   const [busyRes, setBusyRes] = useState(false);
+  const [mutatingRowId, setMutatingRowId] = useState<string | null>(null);
+  const [reconciling, setReconciling] = useState(false);
 
   // Staff Invite state
   const [showStaffForm, setShowStaffForm] = useState(false);
@@ -136,6 +146,12 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
   const [portalTagline, setPortalTagline] = useState(siteSettings.portalTagline);
   const [heroTitle, setHeroTitle] = useState(siteSettings.heroTitle);
   const [heroSubtitle, setHeroSubtitle] = useState(siteSettings.heroSubtitle);
+  const [heroImageUrl, setHeroImageUrl] = useState(siteSettings.heroImageUrl || '');
+  const [heroImageCaption, setHeroImageCaption] = useState(siteSettings.heroImageCaption || '');
+  const [logoUrl, setLogoUrl] = useState(siteSettings.logoUrl || '');
+  const [uploadingHeroImg, setUploadingHeroImg] = useState(false);
+  const [uploadingLogoImg, setUploadingLogoImg] = useState(false);
+  const [photoError, setPhotoError] = useState('');
   const [rtWhatsapp, setRtWhatsapp] = useState(siteSettings.rtWhatsapp || '081234567832');
   const [bankAccountName, setBankAccountName] = useState(siteSettings.bankAccountName);
   const [qrisNmid, setQrisNmid] = useState(siteSettings.qrisNmid || '');
@@ -153,6 +169,9 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
     setPortalTagline(siteSettings.portalTagline);
     setHeroTitle(siteSettings.heroTitle);
     setHeroSubtitle(siteSettings.heroSubtitle);
+    setHeroImageUrl(siteSettings.heroImageUrl || '');
+    setHeroImageCaption(siteSettings.heroImageCaption || '');
+    setLogoUrl(siteSettings.logoUrl || '');
     setRtWhatsapp(siteSettings.rtWhatsapp || '081234567832');
     setBankAccountName(siteSettings.bankAccountName);
     setQrisNmid(siteSettings.qrisNmid || '');
@@ -267,8 +286,49 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
     setShowStaffForm(true);
   };
 
+  const handleUploadHeroPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setPhotoError('');
+    setUploadingHeroImg(true);
+    try {
+      const compressed = await compressImageFile(file, {
+        maxWidth: 1200,
+        maxHeight: 800,
+        maxChars: 280_000,
+      });
+      setHeroImageUrl(compressed);
+    } catch (err) {
+      setPhotoError(err instanceof Error ? err.message : 'Gagal memproses foto Hero.');
+    } finally {
+      setUploadingHeroImg(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleUploadLogoPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setPhotoError('');
+    setUploadingLogoImg(true);
+    try {
+      const compressed = await compressImageFile(file, {
+        maxWidth: 320,
+        maxHeight: 320,
+        maxChars: 120_000,
+      });
+      setLogoUrl(compressed);
+    } catch (err) {
+      setPhotoError(err instanceof Error ? err.message : 'Gagal memproses foto Logo.');
+    } finally {
+      setUploadingLogoImg(false);
+      e.target.value = '';
+    }
+  };
+
   const handleSettingsSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setPhotoError('');
     setBusySettings(true);
     try {
       await onSaveSiteSettings({
@@ -276,6 +336,9 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
         portalTagline,
         heroTitle,
         heroSubtitle,
+        heroImageUrl: heroImageUrl.trim(),
+        heroImageCaption: heroImageCaption.trim(),
+        logoUrl: logoUrl.trim(),
         rtWhatsapp,
         bankAccountName,
         qrisNmid,
@@ -307,6 +370,24 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
         </div>
         {isAdmin && (
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onReconcilePopulationStats && (
+              <button
+                type="button"
+                disabled={reconciling}
+                onClick={async () => {
+                  setReconciling(true);
+                  try {
+                    await onReconcilePopulationStats();
+                  } finally {
+                    setReconciling(false);
+                  }
+                }}
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold rounded-lg border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 disabled:opacity-60 whitespace-nowrap leading-none"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${reconciling ? 'animate-spin' : ''}`} />
+                <span>{reconciling ? 'Menyinkronkan...' : 'Sinkronkan Statistik'}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => exportResidentsPDF(residents)}
@@ -594,8 +675,15 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
-                              disabled={r.familyMembersCount <= 1 || r.status !== 'aktif'}
-                              onClick={() => onQuickMutateResident(r, 'remove_member')}
+                              disabled={r.familyMembersCount <= 1 || r.status !== 'aktif' || mutatingRowId === r.id}
+                              onClick={async () => {
+                                setMutatingRowId(r.id);
+                                try {
+                                  await onQuickMutateResident(r, 'remove_member');
+                                } finally {
+                                  setMutatingRowId(null);
+                                }
+                              }}
                               title="Kurangi 1 Jiwa"
                               className="w-6 h-6 inline-flex items-center justify-center rounded border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 disabled:opacity-40"
                             >
@@ -606,8 +694,15 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
                             </span>
                             <button
                               type="button"
-                              disabled={r.status !== 'aktif'}
-                              onClick={() => onQuickMutateResident(r, 'add_member')}
+                              disabled={r.status !== 'aktif' || mutatingRowId === r.id}
+                              onClick={async () => {
+                                setMutatingRowId(r.id);
+                                try {
+                                  await onQuickMutateResident(r, 'add_member');
+                                } finally {
+                                  setMutatingRowId(null);
+                                }
+                              }}
                               title="Tambah 1 Jiwa"
                               className="w-6 h-6 inline-flex items-center justify-center rounded border border-slate-200 dark:border-slate-700 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 disabled:opacity-40"
                             >
@@ -631,9 +726,17 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
                             {r.status === 'aktif' ? (
                               <button
                                 type="button"
-                                onClick={() => onQuickMutateResident(r, 'mark_moved')}
+                                disabled={mutatingRowId === r.id}
+                                onClick={async () => {
+                                  setMutatingRowId(r.id);
+                                  try {
+                                    await onQuickMutateResident(r, 'mark_moved');
+                                  } finally {
+                                    setMutatingRowId(null);
+                                  }
+                                }}
                                 title="Catat Pengurangan / Pindah"
-                                className="inline-flex items-center gap-1 h-7 px-2.5 text-xs font-medium rounded border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40"
+                                className="inline-flex items-center gap-1 h-7 px-2.5 text-xs font-medium rounded border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 disabled:opacity-50"
                               >
                                 <UserMinus className="w-3 h-3" />
                                 <span>Pindah</span>
@@ -641,8 +744,16 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
                             ) : (
                               <button
                                 type="button"
-                                onClick={() => onQuickMutateResident(r, 'reactivate')}
-                                className="inline-flex items-center gap-1 h-7 px-2.5 text-xs font-medium rounded border border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50"
+                                disabled={mutatingRowId === r.id}
+                                onClick={async () => {
+                                  setMutatingRowId(r.id);
+                                  try {
+                                    await onQuickMutateResident(r, 'reactivate');
+                                  } finally {
+                                    setMutatingRowId(null);
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1 h-7 px-2.5 text-xs font-medium rounded border border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 disabled:opacity-50"
                               >
                                 <UserCheck className="w-3 h-3" />
                                 <span>Aktifkan</span>
@@ -650,18 +761,27 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
                             )}
                             <button
                               type="button"
+                              disabled={mutatingRowId === r.id}
                               onClick={() => startEditResident(r)}
                               title="Edit Penduduk"
-                              className="p-1.5 rounded text-slate-400 hover:text-emerald-700 dark:hover:text-emerald-400"
+                              className="p-1.5 rounded text-slate-400 hover:text-emerald-700 dark:hover:text-emerald-400 disabled:opacity-50"
                             >
                               <Pencil className="w-3.5 h-3.5" />
                             </button>
                             {isCoreLeadership && (
                               <button
                                 type="button"
-                                onClick={() => onDeleteResident(r)}
+                                disabled={mutatingRowId === r.id}
+                                onClick={async () => {
+                                  setMutatingRowId(r.id);
+                                  try {
+                                    await onDeleteResident(r);
+                                  } finally {
+                                    setMutatingRowId(null);
+                                  }
+                                }}
                                 title="Hapus Permanen"
-                                className="p-1.5 rounded text-slate-400 hover:text-red-600 dark:hover:text-red-400"
+                                className="p-1.5 rounded text-slate-400 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-50"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -972,6 +1092,114 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
                 onChange={(e) => setHeroSubtitle(e.target.value)}
                 className="w-full px-3 py-2 text-sm rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
               />
+            </div>
+
+            {/* Foto Tampilan Web & Logo Portal */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-1">
+              <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Foto Utama Tampilan Web (Hero Beranda)
+                  </span>
+                  {heroImageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setHeroImageUrl('')}
+                      className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-red-600"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Reset Bawaan</span>
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-3">
+                  <img
+                    src={heroImageUrl || heroCommunityImg}
+                    alt="Pratinjau foto utama"
+                    referrerPolicy="no-referrer"
+                    className="w-24 h-16 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                  />
+                  <div className="flex-1 min-w-0 space-y-2">
+                    <label className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] cursor-pointer whitespace-nowrap">
+                      <ImagePlus className="w-3.5 h-3.5 shrink-0" />
+                      <span>{uploadingHeroImg ? 'Mengompres...' : 'Upload Foto Hero'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleUploadHeroPhoto}
+                        className="sr-only"
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      value={heroImageUrl}
+                      onChange={(e) => setHeroImageUrl(e.target.value)}
+                      placeholder="Atau tempel URL foto (https://...)"
+                      className="w-full px-3 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                    />
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  maxLength={220}
+                  value={heroImageCaption}
+                  onChange={(e) => setHeroImageCaption(e.target.value)}
+                  placeholder="Keterangan singkat pada foto utama beranda"
+                  className="w-full px-3 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                />
+              </div>
+
+              <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Logo / Lambang Portal Web (Header Atas)
+                  </span>
+                  {logoUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setLogoUrl('')}
+                      className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-red-600"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Hapus Logo</span>
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-3">
+                  {logoUrl ? (
+                    <img
+                      src={logoUrl}
+                      alt="Pratinjau logo"
+                      referrerPolicy="no-referrer"
+                      className="w-12 h-12 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-12 h-12 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-center text-slate-400 shrink-0">
+                      <Camera className="w-4 h-4" />
+                    </div>
+                  )}
+                  <div className="flex-1 min-w-0 space-y-2">
+                    <label className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap">
+                      <ImagePlus className="w-3.5 h-3.5 shrink-0" />
+                      <span>{uploadingLogoImg ? 'Mengompres...' : 'Upload Logo RT'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleUploadLogoPhoto}
+                        className="sr-only"
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      value={logoUrl}
+                      onChange={(e) => setLogoUrl(e.target.value)}
+                      placeholder="Atau tempel URL logo (https://...)"
+                      className="w-full px-3 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                    />
+                  </div>
+                </div>
+                {photoError && <p className="text-xs text-red-600">{photoError}</p>}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
