@@ -118,6 +118,7 @@
         "logoUrl": { "type": "string", "maxLength": 200000 },
         "rtWhatsapp": { "type": "string", "maxLength": 24 },
         "qrisNmid": { "type": "string", "maxLength": 60 },
+        "qrisImageUrl": { "type": "string", "maxLength": 280000 },
         "vaBri": { "type": "string", "maxLength": 40 },
         "vaBca": { "type": "string", "maxLength": 40 },
         "bankAccountName": { "type": "string", "minLength": 1, "maxLength": 80 },
@@ -142,6 +143,7 @@
         "status": { "type": "string", "enum": ["pending", "verified", "rejected"] },
         "referenceCode": { "type": "string", "minLength": 4, "maxLength": 40 },
         "note": { "type": "string", "maxLength": 240 },
+        "proofImageUrl": { "type": "string", "maxLength": 280000 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

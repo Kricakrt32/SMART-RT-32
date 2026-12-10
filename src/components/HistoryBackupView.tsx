@@ -10,6 +10,7 @@ import {
 interface HistoryBackupViewProps {
   isSignedIn: boolean;
   onRequireLogin: () => void;
+  portalName?: string;
   logs: ActivityLog[];
   backups: CloudBackup[];
   autoBackupEnabled: boolean;
@@ -36,6 +37,7 @@ const MODULE_LABELS: Record<ActivityModule, string> = {
 export const HistoryBackupView: React.FC<HistoryBackupViewProps> = ({
   isSignedIn,
   onRequireLogin,
+  portalName = 'WEB SMART RT 32',
   logs,
   backups,
   autoBackupEnabled,
@@ -80,7 +82,7 @@ export const HistoryBackupView: React.FC<HistoryBackupViewProps> = ({
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <button
             type="button"
-            onClick={() => exportActivityHistoryPDF(filteredLogs)}
+            onClick={() => exportActivityHistoryPDF(filteredLogs, portalName)}
             className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 leading-none"
           >
             <Download className="w-3.5 h-3.5 shrink-0" />

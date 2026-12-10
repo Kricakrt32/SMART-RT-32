@@ -196,6 +196,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const [contactFilter, setContactFilter] = useState<'all' | ContactCategory>('all');
   const [heroImgError, setHeroImgError] = useState(false);
+  const [busyItemId, setBusyItemId] = useState<string | null>(null);
+
+  const runWithBusy = async (id: string, fn: () => Promise<void>) => {
+    if (busyItemId) return;
+    setBusyItemId(id);
+    try {
+      await fn();
+    } finally {
+      setBusyItemId(null);
+    }
+  };
 
   // Inline Super Admin Hero & Web Display Photo Editor
   const [showHeroEditor, setShowHeroEditor] = useState(false);
@@ -393,6 +404,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         logoUrl: editLogoUrl.trim(),
         rtWhatsapp: siteSettings.rtWhatsapp || '081234567832',
         qrisNmid: siteSettings.qrisNmid || '',
+        qrisImageUrl: siteSettings.qrisImageUrl || '',
         vaBri: siteSettings.vaBri || '',
         vaBca: siteSettings.vaBca || '',
         bankAccountName: siteSettings.bankAccountName,
@@ -473,25 +485,28 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   {alert.status === 'aktif' && (
                     <button
                       type="button"
-                      onClick={() => onResolvePanic(alert.id, 'ditangani')}
-                      className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 transition-colors"
+                      disabled={busyItemId === alert.id}
+                      onClick={() => runWithBusy(alert.id, () => onResolvePanic(alert.id, 'ditangani'))}
+                      className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-60 transition-colors"
                     >
                       Tandai Ditangani
                     </button>
                   )}
                   <button
                     type="button"
-                    onClick={() => onResolvePanic(alert.id, 'selesai')}
-                    className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 transition-colors"
+                    disabled={busyItemId === alert.id}
+                    onClick={() => runWithBusy(alert.id, () => onResolvePanic(alert.id, 'selesai'))}
+                    className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-60 transition-colors"
                   >
                     Selesai
                   </button>
                   {isSuperAdmin && (
                     <button
                       type="button"
-                      onClick={() => onDeletePanic(alert.id)}
+                      disabled={busyItemId === alert.id}
+                      onClick={() => runWithBusy(alert.id, () => onDeletePanic(alert.id))}
                       title="Hapus Peringatan"
-                      className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-red-300 dark:border-red-800 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/40"
+                      className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-red-300 dark:border-red-800 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/40 disabled:opacity-50"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -1008,9 +1023,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => onDeleteAnnouncement(ann.id)}
+                          disabled={busyItemId === ann.id}
+                          onClick={() => runWithBusy(ann.id, () => onDeleteAnnouncement(ann.id))}
                           title="Hapus Pengumuman"
-                          className="p-1.5 rounded-md text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                          className="p-1.5 rounded-md text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -1242,9 +1258,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => onDeleteActivity(act.id)}
+                            disabled={busyItemId === act.id}
+                            onClick={() => runWithBusy(act.id, () => onDeleteActivity(act.id))}
                             title="Hapus Agenda"
-                            className="p-1 rounded-md text-slate-400 hover:text-red-600 dark:hover:text-red-400"
+                            className="p-1 rounded-md text-slate-400 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-50"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1425,9 +1442,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => onDeleteContact(c.id)}
+                        disabled={busyItemId === c.id}
+                        onClick={() => runWithBusy(c.id, () => onDeleteContact(c.id))}
                         title="Hapus Kontak"
-                        className="p-1 rounded text-slate-400 hover:text-red-600 dark:hover:text-red-400"
+                        className="p-1 rounded text-slate-400 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-50"
                       >
                         <Trash2 className="w-3 h-3" />
                       </button>

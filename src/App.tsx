@@ -855,19 +855,24 @@ export default function App() {
     ],
   );
 
+  const backupFnRef = useRef(handleRunBackupNow);
+  useEffect(() => {
+    backupFnRef.current = handleRunBackupNow;
+  }, [handleRunBackupNow]);
+
   useEffect(() => {
     if (!autoBackupEnabled || !user) return;
     const timer = setInterval(() => {
       setNextBackupMinutes((prev) => {
         if (prev <= 1) {
-          void handleRunBackupNow('otomatis');
+          void backupFnRef.current('otomatis');
           return 15;
         }
         return prev - 1;
       });
     }, 60_000);
     return () => clearInterval(timer);
-  }, [autoBackupEnabled, user, handleRunBackupNow]);
+  }, [autoBackupEnabled, user]);
 
   const netCashBalance = useMemo(
     () =>
@@ -1585,6 +1590,7 @@ export default function App() {
     amount: number;
     method: PaymentMethod;
     note: string;
+    proofImageUrl?: string;
   }): Promise<string> => {
     if (!user) return '';
     const id = generateSafeId('pay');
@@ -1604,6 +1610,7 @@ export default function App() {
         status: 'pending',
         referenceCode,
         note: clampText(data.note, 240),
+        proofImageUrl: clampText(data.proofImageUrl || '', 280000),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -3078,6 +3085,7 @@ export default function App() {
         logoUrl: clampText(data.logoUrl || '', 200000),
         rtWhatsapp: clampText(data.rtWhatsapp || '', 24),
         qrisNmid: clampText(data.qrisNmid || '', 60),
+        qrisImageUrl: clampText(data.qrisImageUrl || '', 280000),
         vaBri: clampText(data.vaBri || '', 40),
         vaBca: clampText(data.vaBca || '', 40),
         bankAccountName: clampText(data.bankAccountName, 80),
@@ -3373,6 +3381,7 @@ export default function App() {
               onAddCashTransaction={handleAddCashTransaction}
               onUpdateCashTransaction={handleUpdateCashTransaction}
               onDeleteCashTransaction={handleDeleteCashTransaction}
+              onSaveSiteSettings={handleSaveSiteSettings}
             />
           )}
 
@@ -3467,6 +3476,7 @@ export default function App() {
             <HistoryBackupView
               isSignedIn={Boolean(user)}
               onRequireLogin={() => setAuthModalOpen(true)}
+              portalName={siteSettings.portalName}
               logs={activityLogs}
               backups={cloudBackups}
               autoBackupEnabled={autoBackupEnabled}

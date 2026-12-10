@@ -172,7 +172,7 @@ service cloud.firestore {
 
     function isValidSiteSettings(data) {
       return data.keys().hasAll(['visibility', 'portalName', 'portalTagline', 'heroTitle', 'heroSubtitle', 'bankAccountName', 'duesRates', 'updatedByName', 'updatedAt'])
-        && data.keys().hasOnly(['visibility', 'portalName', 'portalTagline', 'heroTitle', 'heroSubtitle', 'heroImageUrl', 'heroImageCaption', 'logoUrl', 'rtWhatsapp', 'qrisNmid', 'vaBri', 'vaBca', 'bankAccountName', 'duesRates', 'updatedByName', 'updatedAt'])
+        && data.keys().hasOnly(['visibility', 'portalName', 'portalTagline', 'heroTitle', 'heroSubtitle', 'heroImageUrl', 'heroImageCaption', 'logoUrl', 'rtWhatsapp', 'qrisNmid', 'qrisImageUrl', 'vaBri', 'vaBca', 'bankAccountName', 'duesRates', 'updatedByName', 'updatedAt'])
         && data.visibility == 'rt32_public'
         && isStr(data.portalName, 2, 60)
         && isStr(data.portalTagline, 2, 120)
@@ -183,6 +183,7 @@ service cloud.firestore {
         && (!('logoUrl' in data) || isImageRef(data.logoUrl, 200000))
         && (!('rtWhatsapp' in data) || isStr(data.rtWhatsapp, 0, 24))
         && (!('qrisNmid' in data) || isStr(data.qrisNmid, 0, 60))
+        && (!('qrisImageUrl' in data) || isImageRef(data.qrisImageUrl, 280000))
         && (!('vaBri' in data) || isStr(data.vaBri, 0, 40))
         && (!('vaBca' in data) || isStr(data.vaBca, 0, 40))
         && isStr(data.bankAccountName, 1, 80)
@@ -193,7 +194,7 @@ service cloud.firestore {
 
     function isValidDuesPayment(data) {
       return data.keys().hasAll(['uid', 'residentName', 'houseBlock', 'month', 'category', 'amount', 'method', 'status', 'referenceCode', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'residentName', 'houseBlock', 'month', 'category', 'amount', 'method', 'status', 'referenceCode', 'note', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'residentName', 'houseBlock', 'month', 'category', 'amount', 'method', 'status', 'referenceCode', 'note', 'proofImageUrl', 'createdAt', 'updatedAt'])
         && isValidId(data.uid)
         && isStr(data.residentName, 1, 80)
         && isStr(data.houseBlock, 1, 32)
@@ -204,6 +205,7 @@ service cloud.firestore {
         && data.status in ['pending', 'verified', 'rejected']
         && isStr(data.referenceCode, 4, 40)
         && (!('note' in data) || isStr(data.note, 0, 240))
+        && (!('proofImageUrl' in data) || isImageRef(data.proofImageUrl, 280000))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -573,7 +575,7 @@ service cloud.firestore {
             existing().uid == request.auth.uid
             && existing().status == 'pending'
             && incoming().status == 'pending'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['method', 'note', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['method', 'note', 'proofImageUrl', 'updatedAt'])
           )
         );
       allow delete: if isValidId(paymentId) && isAdmin();

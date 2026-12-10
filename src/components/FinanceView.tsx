@@ -3,15 +3,20 @@ import {
   CheckCircle2,
   Copy,
   Download,
+  Eye,
   FileSpreadsheet,
+  ImagePlus,
   MessageCircle,
   Pencil,
   Plus,
   QrCode,
   Receipt,
+  RotateCcw,
   Trash2,
   Wallet,
+  X,
   XCircle,
+  ZoomIn,
 } from 'lucide-react';
 import type {
   CashCategory,
@@ -34,6 +39,7 @@ import {
   exportMonthlyFinanceExcel,
   exportMonthlyFinancePDF,
 } from '../utils/exportReports';
+import { compressImageFile } from '../utils/imageUpload';
 import { FinanceCharts } from './FinanceCharts';
 
 interface FinanceViewProps {
@@ -53,6 +59,7 @@ interface FinanceViewProps {
     amount: number;
     method: PaymentMethod;
     note: string;
+    proofImageUrl?: string;
   }) => Promise<string>;
   onVerifyDuesPayment: (
     payment: DuesPayment,
@@ -79,6 +86,7 @@ interface FinanceViewProps {
     },
   ) => Promise<boolean>;
   onDeleteCashTransaction: (id: string) => Promise<void>;
+  onSaveSiteSettings?: (data: Omit<SiteSettings, 'visibility' | 'updatedByName' | 'updatedAt'>) => Promise<boolean>;
 }
 
 const METHODS: PaymentMethod[] = ['QRIS', 'VA BRI', 'VA BCA', 'GoPay', 'OVO', 'Transfer Bank'];
@@ -106,15 +114,29 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
   onAddCashTransaction,
   onUpdateCashTransaction,
   onDeleteCashTransaction,
+  onSaveSiteSettings,
 }) => {
   const [selectedMonth, setSelectedMonth] = useState(getCurrentMonthKey());
   const [payCategory, setPayCategory] = useState<DuesCategory>('paket_lengkap');
   const [payMethod, setPayMethod] = useState<PaymentMethod>('QRIS');
   const [payMonth, setPayMonth] = useState(getCurrentMonthKey());
   const [payNote, setPayNote] = useState('');
+  const [proofImageUrl, setProofImageUrl] = useState('');
+  const [proofUploadBusy, setProofUploadBusy] = useState(false);
+  const [proofError, setProofError] = useState('');
   const [submittingPay, setSubmittingPay] = useState(false);
   const [lastRefCode, setLastRefCode] = useState('');
   const [copiedCode, setCopiedCode] = useState(false);
+
+  // QRIS quick editor & modals
+  const [showQrisEditor, setShowQrisEditor] = useState(false);
+  const [draftQrisUrl, setDraftQrisUrl] = useState(siteSettings.qrisImageUrl || '');
+  const [draftQrisNmid, setDraftQrisNmid] = useState(siteSettings.qrisNmid || '');
+  const [qrisUploadBusy, setQrisUploadBusy] = useState(false);
+  const [qrisSaveBusy, setQrisSaveBusy] = useState(false);
+  const [qrisEditorError, setQrisEditorError] = useState('');
+  const [qrisZoomOpen, setQrisZoomOpen] = useState(false);
+  const [viewingProofPayment, setViewingProofPayment] = useState<DuesPayment | null>(null);
 
   const [showTxForm, setShowTxForm] = useState(false);
   const [editingTxId, setEditingTxId] = useState<string | null>(null);
@@ -128,6 +150,11 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
   const [busyVerifyId, setBusyVerifyId] = useState<string | null>(null);
 
   const [ledgerFilter, setLedgerFilter] = useState<'all' | CashType>('all');
+
+  React.useEffect(() => {
+    setDraftQrisUrl(siteSettings.qrisImageUrl || '');
+    setDraftQrisNmid(siteSettings.qrisNmid || '');
+  }, [siteSettings.qrisImageUrl, siteSettings.qrisNmid]);
 
   const duesPackages = useMemo(
     () => [
@@ -189,6 +216,73 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
     );
   }, [transactions]);
 
+  const handleProofUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setProofError('');
+    setProofUploadBusy(true);
+    try {
+      const compressed = await compressImageFile(file, {
+        maxWidth: 960,
+        maxHeight: 1280,
+        maxChars: 240_000,
+      });
+      setProofImageUrl(compressed);
+    } catch (err) {
+      setProofError(err instanceof Error ? err.message : 'Gagal memproses foto bukti transfer.');
+    } finally {
+      setProofUploadBusy(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleQuickQrisUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setQrisEditorError('');
+    setQrisUploadBusy(true);
+    try {
+      const compressed = await compressImageFile(file, {
+        maxWidth: 720,
+        maxHeight: 960,
+        maxChars: 240_000,
+      });
+      setDraftQrisUrl(compressed);
+    } catch (err) {
+      setQrisEditorError(err instanceof Error ? err.message : 'Gagal memproses gambar QRIS.');
+    } finally {
+      setQrisUploadBusy(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleSaveQuickQris = async () => {
+    if (!onSaveSiteSettings) return;
+    setQrisEditorError('');
+    setQrisSaveBusy(true);
+    try {
+      const ok = await onSaveSiteSettings({
+        portalName: siteSettings.portalName,
+        portalTagline: siteSettings.portalTagline,
+        heroTitle: siteSettings.heroTitle,
+        heroSubtitle: siteSettings.heroSubtitle,
+        heroImageUrl: siteSettings.heroImageUrl || '',
+        heroImageCaption: siteSettings.heroImageCaption || '',
+        logoUrl: siteSettings.logoUrl || '',
+        rtWhatsapp: siteSettings.rtWhatsapp || '081234567832',
+        qrisNmid: draftQrisNmid.trim(),
+        qrisImageUrl: draftQrisUrl.trim(),
+        vaBri: siteSettings.vaBri || '',
+        vaBca: siteSettings.vaBca || '',
+        bankAccountName: siteSettings.bankAccountName,
+        duesRates: siteSettings.duesRates,
+      });
+      if (ok) setShowQrisEditor(false);
+    } finally {
+      setQrisSaveBusy(false);
+    }
+  };
+
   const handlePaySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isSignedIn) {
@@ -203,10 +297,13 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
         amount: selectedPkg.amount,
         method: payMethod,
         note: payNote,
+        proofImageUrl: proofImageUrl.trim(),
       });
       if (refCode) {
         setLastRefCode(refCode);
         setPayNote('');
+        setProofImageUrl('');
+        setProofError('');
       }
     } finally {
       setSubmittingPay(false);
@@ -288,7 +385,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
           />
           <button
             type="button"
-            onClick={() => exportMonthlyFinancePDF(selectedMonth, monthSummary.allInMonth)}
+            onClick={() => exportMonthlyFinancePDF(selectedMonth, monthSummary.allInMonth, siteSettings.portalName)}
             className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 leading-none"
           >
             <Download className="w-3.5 h-3.5 shrink-0" />
@@ -413,36 +510,187 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
               </div>
             </div>
 
-            <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
-              <div className="space-y-1 min-w-0">
-                <div className="text-xs text-slate-500 dark:text-slate-400">
-                  {payMethod === 'QRIS' ? 'QRIS Resmi Kas RT 32' : `Tujuan ${payMethod}`}
+            <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
+              <div className="flex items-center justify-between gap-4">
+                <div className="space-y-1 min-w-0">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    {payMethod === 'QRIS' ? 'QRIS Resmi Kas RT 32' : `Tujuan ${payMethod}`}
+                  </div>
+                  <div className="text-sm font-mono-num font-bold text-slate-900 dark:text-slate-100 break-all">
+                    {payMethod === 'QRIS' ? `NMID: ${siteSettings.qrisNmid || 'ID102003200032'}` : virtualAccountNumber}
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    Atas nama: <span className="font-medium text-slate-700 dark:text-slate-200">{siteSettings.bankAccountName}</span>
+                  </div>
+                  {payMethod === 'QRIS' && isSuperAdmin && onSaveSiteSettings && (
+                    <button
+                      type="button"
+                      onClick={() => setShowQrisEditor((v) => !v)}
+                      className="inline-flex items-center gap-1 pt-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
+                    >
+                      <ImagePlus className="w-3.5 h-3.5 shrink-0" />
+                      <span>{showQrisEditor ? 'Tutup Editor QRIS' : siteSettings.qrisImageUrl ? 'Ubah Gambar QRIS' : 'Upload Gambar QRIS'}</span>
+                    </button>
+                  )}
                 </div>
-                <div className="text-sm font-mono-num font-bold text-slate-900 dark:text-slate-100 break-all">
-                  {payMethod === 'QRIS' ? `NMID: ${siteSettings.qrisNmid || 'ID102003200032'}` : virtualAccountNumber}
-                </div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">
-                  Atas nama: <span className="font-medium text-slate-700 dark:text-slate-200">{siteSettings.bankAccountName}</span>
-                </div>
+                {payMethod === 'QRIS' ? (
+                  siteSettings.qrisImageUrl ? (
+                    <button
+                      type="button"
+                      onClick={() => setQrisZoomOpen(true)}
+                      title="Perbesar & Unduh QRIS"
+                      className="group relative w-24 h-24 rounded-lg bg-white border border-slate-200 p-1 overflow-hidden shrink-0 hover:border-emerald-600 transition-colors"
+                    >
+                      <img
+                        src={siteSettings.qrisImageUrl}
+                        alt="QRIS Resmi RT 32"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-contain"
+                      />
+                      <span className="absolute inset-x-0 bottom-0 py-0.5 text-[10px] font-semibold bg-slate-900/75 text-white flex items-center justify-center gap-1">
+                        <ZoomIn className="w-3 h-3" />
+                        Perbesar
+                      </span>
+                    </button>
+                  ) : (
+                    <div className="p-2.5 rounded-lg bg-white border border-slate-200 text-slate-900 shrink-0 text-center">
+                      <QrCode className="w-12 h-12 mx-auto" />
+                    </div>
+                  )
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(virtualAccountNumber);
+                      setCopiedCode(true);
+                      setTimeout(() => setCopiedCode(false), 1800);
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 h-9 px-3 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 whitespace-nowrap shrink-0 leading-none"
+                  >
+                    <Copy className="w-3.5 h-3.5 shrink-0" />
+                    <span>{copiedCode ? 'Tersalin' : 'Salin'}</span>
+                  </button>
+                )}
               </div>
-              {payMethod === 'QRIS' ? (
-                <div className="p-2.5 rounded-lg bg-white border border-slate-200 text-slate-900 shrink-0">
-                  <QrCode className="w-12 h-12" />
+
+              {payMethod === 'QRIS' && isSuperAdmin && showQrisEditor && onSaveSiteSettings && (
+                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                      Pengaturan Gambar QRIS Real-Time (Super Admin)
+                    </span>
+                    {draftQrisUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setDraftQrisUrl('')}
+                        className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-red-600"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Hapus Gambar</span>
+                      </button>
+                    )}
+                  </div>
+                  {qrisEditorError && (
+                    <p className="text-[11px] text-red-600 dark:text-red-400">{qrisEditorError}</p>
+                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] cursor-pointer whitespace-nowrap">
+                      <ImagePlus className="w-3.5 h-3.5 shrink-0" />
+                      <span>{qrisUploadBusy ? 'Mengompres...' : 'Pilih Foto QRIS'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleQuickQrisUpload}
+                        className="sr-only"
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      value={draftQrisNmid}
+                      onChange={(e) => setDraftQrisNmid(e.target.value)}
+                      placeholder="NMID QRIS"
+                      className="flex-1 min-w-[140px] h-8 px-2.5 text-xs font-mono-num rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    value={draftQrisUrl}
+                    onChange={(e) => setDraftQrisUrl(e.target.value)}
+                    placeholder="Atau tempel URL gambar QRIS (https://...)"
+                    className="w-full h-8 px-2.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                  />
+                  {draftQrisUrl && (
+                    <img
+                      src={draftQrisUrl}
+                      alt="Pratinjau QRIS baru"
+                      referrerPolicy="no-referrer"
+                      className="w-24 h-24 rounded-lg object-contain bg-white p-1 border border-slate-200"
+                    />
+                  )}
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowQrisEditor(false)}
+                      className="h-8 px-3 text-xs rounded-lg border border-slate-200 dark:border-slate-700"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="button"
+                      disabled={qrisSaveBusy || qrisUploadBusy}
+                      onClick={handleSaveQuickQris}
+                      className="h-8 px-3.5 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-60"
+                    >
+                      {qrisSaveBusy ? 'Menyimpan...' : 'Simpan QRIS Real-Time'}
+                    </button>
+                  </div>
                 </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(virtualAccountNumber);
-                    setCopiedCode(true);
-                    setTimeout(() => setCopiedCode(false), 1800);
-                  }}
-                  className="inline-flex items-center justify-center gap-1.5 h-9 px-3 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 whitespace-nowrap shrink-0 leading-none"
-                >
-                  <Copy className="w-3.5 h-3.5 shrink-0" />
-                  <span>{copiedCode ? 'Tersalin' : 'Salin'}</span>
-                </button>
               )}
+            </div>
+
+            {/* Upload Bukti Pembayaran Warga */}
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Bukti Transfer / Screenshot QRIS (Disarankan)
+                </span>
+                {proofImageUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProofImageUrl('');
+                      setProofError('');
+                    }}
+                    className="text-[11px] text-red-600 hover:underline"
+                  >
+                    Hapus Bukti
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-3">
+                <label className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap shrink-0">
+                  <ImagePlus className="w-3.5 h-3.5 shrink-0 text-emerald-700 dark:text-emerald-400" />
+                  <span>{proofUploadBusy ? 'Mengompres...' : proofImageUrl ? 'Ganti Foto Bukti' : 'Upload Bukti Bayar'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleProofUpload}
+                    className="sr-only"
+                  />
+                </label>
+                {proofImageUrl ? (
+                  <img
+                    src={proofImageUrl}
+                    alt="Pratinjau bukti bayar"
+                    className="w-12 h-12 rounded-md object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                  />
+                ) : (
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Format JPG/PNG/WebP otomatis dikompres.
+                  </span>
+                )}
+              </div>
+              {proofError && <p className="text-[11px] text-red-600">{proofError}</p>}
             </div>
 
             <input
@@ -456,7 +704,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
 
             <button
               type="submit"
-              disabled={submittingPay}
+              disabled={submittingPay || proofUploadBusy}
               className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] disabled:opacity-60 transition-colors"
             >
               <Wallet className="w-4 h-4" />
@@ -778,9 +1026,20 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                         >
                           {STATUS_LABEL[pay.status]}
                         </span>
+                        {pay.proofImageUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setViewingProofPayment(pay)}
+                            title="Lihat Bukti Pembayaran"
+                            className="inline-flex items-center justify-center gap-1 h-8 px-2.5 text-xs font-medium rounded-md border border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 whitespace-nowrap shrink-0 leading-none"
+                          >
+                            <Eye className="w-3.5 h-3.5 shrink-0" />
+                            <span>Bukti</span>
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={() => exportDuesReceiptPDF(pay)}
+                          onClick={() => exportDuesReceiptPDF(pay, siteSettings.portalName)}
                           title="Unduh Kwitansi PDF"
                           className="inline-flex items-center justify-center gap-1 h-8 px-2.5 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 leading-none"
                         >
@@ -850,6 +1109,154 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
           </div>
         )}
       </section>
+
+      {/* Modal Perbesar QRIS */}
+      {qrisZoomOpen && siteSettings.qrisImageUrl && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setQrisZoomOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm bg-white dark:bg-[#0D131F] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="font-editorial text-lg font-semibold text-slate-900 dark:text-slate-50 truncate">
+                  QRIS Resmi {siteSettings.portalName}
+                </h3>
+                <p className="text-xs font-mono-num text-slate-500 dark:text-slate-400">
+                  NMID: {siteSettings.qrisNmid || 'ID102003200032'} · {siteSettings.bankAccountName}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQrisZoomOpen(false)}
+                aria-label="Tutup pratinjau QRIS"
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-3 rounded-xl bg-white border border-slate-200 flex items-center justify-center">
+              <img
+                src={siteSettings.qrisImageUrl}
+                alt="QRIS Resmi RT 32"
+                referrerPolicy="no-referrer"
+                className="w-full max-h-[60vh] object-contain"
+              />
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <a
+                href={siteSettings.qrisImageUrl}
+                download={`QRIS_${siteSettings.portalName.replace(/\s+/g, '_')}.jpg`}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-4 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46]"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Simpan Gambar QRIS</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => setQrisZoomOpen(false)}
+                className="h-9 px-4 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Lihat Bukti Transfer Iuran */}
+      {viewingProofPayment && viewingProofPayment.proofImageUrl && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setViewingProofPayment(null)}
+        >
+          <div
+            className="w-full max-w-md bg-white dark:bg-[#0D131F] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="font-editorial text-lg font-semibold text-slate-900 dark:text-slate-50">
+                  Bukti Pembayaran Iuran
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {viewingProofPayment.residentName} ({viewingProofPayment.houseBlock}) ·{' '}
+                  <span className="font-mono-num font-semibold">{viewingProofPayment.referenceCode}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingProofPayment(null)}
+                aria-label="Tutup bukti pembayaran"
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="rounded-lg overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-950">
+              <img
+                src={viewingProofPayment.proofImageUrl}
+                alt={`Bukti bayar ${viewingProofPayment.referenceCode}`}
+                referrerPolicy="no-referrer"
+                className="w-full max-h-[55vh] object-contain mx-auto"
+              />
+            </div>
+
+            <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300">
+              <span>
+                {viewingProofPayment.month} · {viewingProofPayment.method}
+              </span>
+              <span className="font-mono-num font-bold text-slate-900 dark:text-slate-100">
+                {formatRupiah(viewingProofPayment.amount)}
+              </span>
+            </div>
+
+            {isAdmin && viewingProofPayment.status === 'pending' && (
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={busyVerifyId === viewingProofPayment.id}
+                  onClick={async () => {
+                    const target = viewingProofPayment;
+                    setBusyVerifyId(target.id);
+                    try {
+                      await onVerifyDuesPayment(target, 'verified');
+                      setViewingProofPayment(null);
+                    } finally {
+                      setBusyVerifyId(null);
+                    }
+                  }}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] disabled:opacity-60"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Verifikasi &amp; Catat ke Kas</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={busyVerifyId === viewingProofPayment.id}
+                  onClick={async () => {
+                    const target = viewingProofPayment;
+                    setBusyVerifyId(target.id);
+                    try {
+                      await onVerifyDuesPayment(target, 'rejected');
+                      setViewingProofPayment(null);
+                    } finally {
+                      setBusyVerifyId(null);
+                    }
+                  }}
+                  className="h-9 px-3 text-xs font-semibold rounded-lg border border-red-300 dark:border-red-900 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 disabled:opacity-60"
+                >
+                  Tolak
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

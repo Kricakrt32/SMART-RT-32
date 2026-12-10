@@ -94,6 +94,7 @@ export interface SiteSettings {
   logoUrl?: string;
   rtWhatsapp?: string;
   qrisNmid?: string;
+  qrisImageUrl?: string;
   vaBri?: string;
   vaBca?: string;
   bankAccountName: string;
@@ -141,6 +142,7 @@ export interface DuesPayment {
   status: PaymentStatus;
   referenceCode: string;
   note?: string;
+  proofImageUrl?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

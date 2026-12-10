@@ -21,7 +21,8 @@ const DUES_LABEL: Record<string, string> = {
   kas_sosial: 'Kas Sosial & Kematian',
 };
 
-export function exportDuesReceiptPDF(payment: DuesPayment): void {
+export function exportDuesReceiptPDF(payment: DuesPayment, portalName = 'WEB SMART RT 32'): void {
+  const brand = portalName.trim() || 'WEB SMART RT 32';
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a5' });
 
   doc.setFillColor(6, 78, 59);
@@ -30,7 +31,7 @@ export function exportDuesReceiptPDF(payment: DuesPayment): void {
   doc.setFontSize(14);
   doc.text('KWITANSI PEMBAYARAN DIGITAL', 12, 13);
   doc.setFontSize(9);
-  doc.text('WEB SMART RT 32 · RUKUN TETANGGA 32', 12, 20);
+  doc.text(`${brand.toUpperCase()} · RUKUN TETANGGA 32`, 12, 20);
 
   doc.setTextColor(15, 23, 42);
   doc.setFontSize(10);
@@ -58,7 +59,7 @@ export function exportDuesReceiptPDF(payment: DuesPayment): void {
 
   doc.setFontSize(8);
   doc.setTextColor(100, 116, 139);
-  doc.text('Dokumen diterbitkan otomatis oleh sistem transparansi kas WEB SMART RT 32.', 12, 195);
+  doc.text(`Dokumen diterbitkan otomatis oleh sistem transparansi kas ${brand}.`, 12, 195);
 
   doc.save(`Kwitansi_RT32_${payment.referenceCode}.pdf`);
 }
@@ -66,7 +67,9 @@ export function exportDuesReceiptPDF(payment: DuesPayment): void {
 export function exportMonthlyFinancePDF(
   monthKey: string,
   transactions: CashTransaction[],
+  portalName = 'WEB SMART RT 32',
 ): void {
+  const brand = (portalName.trim() || 'WEB SMART RT 32').toUpperCase();
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const monthLabel = formatMonthLabel(monthKey);
 
@@ -82,7 +85,7 @@ export function exportMonthlyFinancePDF(
   doc.rect(0, 0, 210, 26, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(15);
-  doc.text('LAPORAN KEUANGAN BULANAN — WEB SMART RT 32', 14, 13);
+  doc.text(`LAPORAN KEUANGAN BULANAN — ${brand}`, 14, 13);
   doc.setFontSize(9.5);
   doc.setTextColor(203, 213, 225);
   doc.text(`Periode: ${monthLabel} | Dicetak: ${formatDateTimeID(new Date())}`, 14, 20);
@@ -136,13 +139,17 @@ export function exportMonthlyFinanceExcel(
   XLSX.writeFile(wb, `Laporan_Keuangan_RT32_${monthKey}.xlsx`);
 }
 
-export function exportActivityHistoryPDF(logs: ActivityLog[]): void {
+export function exportActivityHistoryPDF(
+  logs: ActivityLog[],
+  portalName = 'WEB SMART RT 32',
+): void {
+  const brand = (portalName.trim() || 'WEB SMART RT 32').toUpperCase();
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   doc.setFillColor(15, 23, 42);
   doc.rect(0, 0, 210, 26, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(15);
-  doc.text('RIWAYAT AKTIVITAS WARGA — WEB SMART RT 32', 14, 13);
+  doc.text(`RIWAYAT AKTIVITAS WARGA — ${brand}`, 14, 13);
   doc.setFontSize(9.5);
   doc.setTextColor(203, 213, 225);
   doc.text(`Dicetak: ${formatDateTimeID(new Date())} | Total Catatan: ${logs.length}`, 14, 20);
@@ -183,13 +190,17 @@ export function exportActivityHistoryExcel(logs: ActivityLog[]): void {
   XLSX.writeFile(wb, `Riwayat_Aktivitas_RT32_${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
 
-export function exportResidentsPDF(residents: ResidentRecord[]): void {
+export function exportResidentsPDF(
+  residents: ResidentRecord[],
+  portalName = 'WEB SMART RT 32',
+): void {
+  const brand = (portalName.trim() || 'WEB SMART RT 32').toUpperCase();
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   doc.setFillColor(6, 78, 59);
   doc.rect(0, 0, 210, 26, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(15);
-  doc.text('DATA KEPENDUDUKAN WARGA — WEB SMART RT 32', 14, 13);
+  doc.text(`DATA KEPENDUDUKAN WARGA — ${brand}`, 14, 13);
   doc.setFontSize(9.5);
   doc.setTextColor(226, 232, 240);
   doc.text(`Dicetak: ${formatDateTimeID(new Date())} | Total Catatan KK/Warga: ${residents.length}`, 14, 20);

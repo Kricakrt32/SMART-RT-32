@@ -51,7 +51,9 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
   const [purpose, setPurpose] = useState('');
   const [vehiclePlate, setVehiclePlate] = useState('');
   const [busy, setBusy] = useState(false);
+  const [busyRowId, setBusyRowId] = useState<string | null>(null);
   const [filterText, setFilterText] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'berkunjung' | 'selesai'>('all');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editStatus, setEditStatus] = useState<'berkunjung' | 'selesai'>('berkunjung');
 
@@ -62,15 +64,28 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
 
   const filteredEntries = useMemo(() => {
     const q = filterText.trim().toLowerCase();
-    if (!q) return entries;
-    return entries.filter(
-      (e) =>
+    return entries.filter((e) => {
+      const matchesStatus = statusFilter === 'all' || e.status === statusFilter;
+      if (!matchesStatus) return false;
+      if (!q) return true;
+      return (
         e.visitorName.toLowerCase().includes(q) ||
         e.hostName.toLowerCase().includes(q) ||
         e.hostBlock.toLowerCase().includes(q) ||
-        (e.vehiclePlate || '').toLowerCase().includes(q),
-    );
-  }, [entries, filterText]);
+        (e.vehiclePlate || '').toLowerCase().includes(q)
+      );
+    });
+  }, [entries, filterText, statusFilter]);
+
+  const runRowAction = async (id: string, fn: () => Promise<void>) => {
+    if (busyRowId) return;
+    setBusyRowId(id);
+    try {
+      await fn();
+    } finally {
+      setBusyRowId(null);
+    }
+  };
 
   const startEdit = (entry: GuestbookEntry) => {
     setEditingId(entry.id);
@@ -308,15 +323,39 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
               Catatan Kunjungan Tamu
             </h2>
             {isSignedIn && entries.length > 0 && (
-              <div className="relative w-full sm:w-56 shrink-0">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={filterText}
-                  onChange={(e) => setFilterText(e.target.value)}
-                  placeholder="Cari nama, blok, plat..."
-                  className="w-full h-9 pl-8 pr-3 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
-                />
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800">
+                  {(
+                    [
+                      ['all', 'Semua'],
+                      ['berkunjung', 'Berkunjung'],
+                      ['selesai', 'Selesai'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setStatusFilter(key)}
+                      className={`h-7 px-2.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap leading-none ${
+                        statusFilter === key
+                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <div className="relative w-full sm:w-48 shrink-0">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={filterText}
+                    onChange={(e) => setFilterText(e.target.value)}
+                    placeholder="Cari nama, blok, plat..."
+                    className="w-full h-9 pl-8 pr-3 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                  />
+                </div>
               </div>
             )}
           </div>
@@ -374,8 +413,9 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
                     {entry.status === 'berkunjung' ? (
                       <button
                         type="button"
-                        onClick={() => onCheckOut(entry.id)}
-                        className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 leading-none"
+                        disabled={busyRowId === entry.id}
+                        onClick={() => runRowAction(entry.id, () => onCheckOut(entry.id))}
+                        className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap shrink-0 leading-none"
                       >
                         <LogOut className="w-3.5 h-3.5 shrink-0" />
                         <span>Catat Keluar</span>
@@ -397,9 +437,10 @@ export const GuestbookView: React.FC<GuestbookViewProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => onDeleteEntry(entry.id)}
+                          disabled={busyRowId === entry.id}
+                          onClick={() => runRowAction(entry.id, () => onDeleteEntry(entry.id))}
                           title="Hapus Catatan Tamu"
-                          className="p-1.5 rounded text-slate-400 hover:text-red-600 dark:hover:text-red-400"
+                          className="p-1.5 rounded text-slate-400 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-50"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
