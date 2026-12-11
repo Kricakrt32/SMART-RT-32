@@ -567,6 +567,7 @@ service cloud.firestore {
         && isVerified()
         && isValidDuesPayment(incoming())
         && incoming().uid == existing().uid
+        && incoming().referenceCode == existing().referenceCode
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
@@ -575,10 +576,13 @@ service cloud.firestore {
             existing().uid == request.auth.uid
             && existing().status == 'pending'
             && incoming().status == 'pending'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['method', 'note', 'proofImageUrl', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['month', 'category', 'amount', 'method', 'note', 'proofImageUrl', 'updatedAt'])
           )
         );
-      allow delete: if isValidId(paymentId) && isAdmin();
+      allow delete: if isValidId(paymentId) && (
+        isAdmin() ||
+        (isVerified() && existing().uid == request.auth.uid && existing().status == 'pending')
+      );
     }
 
     match /cash_transactions/{txId} {

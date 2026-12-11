@@ -1,8 +1,14 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
-import type { ActivityLog, CashTransaction, DuesPayment, ResidentRecord } from '../types';
-import { formatDateTimeID, formatMonthLabel, formatRupiah } from './format';
+import type {
+  ActivityLog,
+  CashTransaction,
+  DuesPayment,
+  PopulationStats,
+  ResidentRecord,
+} from '../types';
+import { formatDateTimeID, formatMonthLabel, formatRupiah, getCurrentMonthKey } from './format';
 
 const CATEGORY_LABEL: Record<string, string> = {
   iuran_warga: 'Iuran Warga',
@@ -245,4 +251,482 @@ export function exportResidentsExcel(residents: ResidentRecord[]): void {
   XLSX.utils.book_append_sheet(wb, ws, 'Data Penduduk RT 32');
   XLSX.writeFile(wb, `Data_Penduduk_RT32_${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
+
+export interface ExecutiveSummaryPDFInput {
+  portalName?: string;
+  portalTagline?: string;
+  monthKey?: string;
+  netCashBalance: number;
+  transactions: CashTransaction[];
+  duesPayments: DuesPayment[];
+  populationStats: PopulationStats;
+  residents?: ResidentRecord[];
+  includeResidentDetails?: boolean;
+  printedByName?: string;
+  leadershipNames?: {
+    ketuaRt?: string;
+    sekretaris?: string;
+    bendahara?: string;
+  };
+}
+
+interface JsPDFWithAutoTable {
+  lastAutoTable?: { finalY?: number };
+}
+
+function getAutoTableY(doc: jsPDF, fallback: number): number {
+  const finalY = (doc as unknown as JsPDFWithAutoTable).lastAutoTable?.finalY;
+  return typeof finalY === 'number' ? finalY : fallback;
+}
+
+function drawSectionHeading(doc: jsPDF, title: string, y: number): number {
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.setTextColor(6, 78, 59);
+  doc.text(title, 14, y);
+  doc.setDrawColor(6, 78, 59);
+  doc.setLineWidth(0.5);
+  doc.line(14, y + 2, 196, y + 2);
+  doc.setLineWidth(0.2);
+  return y + 7;
+}
+
+function drawMetricBox(
+  doc: jsPDF,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  label: string,
+  value: string,
+  subtext: string,
+  accentRgb: [number, number, number],
+): void {
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(226, 232, 240);
+  doc.roundedRect(x, y, w, h, 2, 2, 'FD');
+
+  doc.setFillColor(accentRgb[0], accentRgb[1], accentRgb[2]);
+  doc.rect(x, y + 2, 1.5, h - 4, 'F');
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(100, 116, 139);
+  doc.text(label, x + 5, y + 5.5);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text(value, x + 5, y + 11.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(71, 85, 105);
+  doc.text(subtext, x + 5, y + 16);
+}
+
+export function exportExecutiveSummaryPDF(input: ExecutiveSummaryPDFInput): void {
+  const brand = (input.portalName?.trim() || 'WEB SMART RT 32').toUpperCase();
+  const tagline = input.portalTagline?.trim() || 'Portal Transparansi Keuangan & Kependudukan RT 32';
+  const monthKey = input.monthKey || getCurrentMonthKey();
+  const monthLabel = formatMonthLabel(monthKey);
+  const now = new Date();
+  const printedAt = formatDateTimeID(now);
+  const printedBy = input.printedByName?.trim() || 'Pengunjung / Warga RT 32';
+  const includeDetails = Boolean(input.includeResidentDetails);
+
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const safeBottom = pageHeight - 20;
+
+  const ensureSpace = (currentY: number, neededHeight: number): number => {
+    if (currentY + neededHeight > safeBottom) {
+      doc.addPage();
+      return 18;
+    }
+    return currentY;
+  };
+
+  // --- Executive Header Banner ---
+  doc.setFillColor(6, 78, 59);
+  doc.rect(0, 0, 210, 34, 'F');
+  doc.setFillColor(217, 119, 6);
+  doc.rect(0, 34, 210, 1.5, 'F');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(13.5);
+  doc.setTextColor(255, 255, 255);
+  doc.text('LAPORAN RINGKASAN KEUANGAN & KEPENDUDUKAN', 14, 13);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.5);
+  doc.setTextColor(209, 250, 229);
+  doc.text(`${brand} - ${tagline}`, 14, 20);
+
+  doc.setFontSize(8.2);
+  doc.setTextColor(226, 232, 240);
+  doc.text(`Periode Laporan: ${monthLabel}  |  Dicetak: ${printedAt}  |  Oleh: ${printedBy}`, 14, 28);
+
+  let y = 44;
+
+  // --- BAGIAN I: RINGKASAN KEUANGAN & IURAN RT ---
+  y = drawSectionHeading(doc, `BAGIAN I. RINGKASAN KEUANGAN & KAS RT (${monthLabel.toUpperCase()})`, y);
+
+  const monthTransactions = input.transactions.filter((t) => t.month === monthKey);
+  const monthIncome = monthTransactions
+    .filter((t) => t.type === 'income')
+    .reduce((acc, t) => acc + t.amount, 0);
+  const monthExpense = monthTransactions
+    .filter((t) => t.type === 'expense')
+    .reduce((acc, t) => acc + t.amount, 0);
+  const monthNet = monthIncome - monthExpense;
+
+  const allIncomeCount = input.transactions.filter((t) => t.type === 'income').length;
+  const allExpenseCount = input.transactions.filter((t) => t.type === 'expense').length;
+
+  const boxW = 89;
+  const boxH = 19;
+  drawMetricBox(
+    doc,
+    14,
+    y,
+    boxW,
+    boxH,
+    'Saldo Kas Bersih Total (Keseluruhan)',
+    formatRupiah(input.netCashBalance),
+    `Total ${allIncomeCount} pemasukan & ${allExpenseCount} pengeluaran tercatat`,
+    input.netCashBalance >= 0 ? [6, 78, 59] : [185, 28, 28],
+  );
+  drawMetricBox(
+    doc,
+    107,
+    y,
+    boxW,
+    boxH,
+    `Surplus / Defisit Periode (${monthLabel})`,
+    `${monthNet >= 0 ? '+' : ''}${formatRupiah(monthNet)}`,
+    `${monthTransactions.length} mutasi kas pada bulan ${monthLabel}`,
+    monthNet >= 0 ? [5, 150, 105] : [217, 119, 6],
+  );
+  y += boxH + 3.5;
+
+  drawMetricBox(
+    doc,
+    14,
+    y,
+    boxW,
+    boxH,
+    `Total Pemasukan (${monthLabel})`,
+    `+${formatRupiah(monthIncome)}`,
+    `${monthTransactions.filter((t) => t.type === 'income').length} transaksi masuk`,
+    [16, 185, 129],
+  );
+  drawMetricBox(
+    doc,
+    107,
+    y,
+    boxW,
+    boxH,
+    `Total Pengeluaran (${monthLabel})`,
+    `-${formatRupiah(monthExpense)}`,
+    `${monthTransactions.filter((t) => t.type === 'expense').length} transaksi keluar`,
+    [217, 119, 6],
+  );
+  y += boxH + 6;
+
+  // Dues breakdown for the period (only shown if dues rows exist)
+  const monthDues = input.duesPayments.filter((d) => d.month === monthKey);
+  if (monthDues.length > 0) {
+    const verifiedDues = monthDues.filter((d) => d.status === 'verified');
+    const pendingDues = monthDues.filter((d) => d.status === 'pending');
+    const rejectedDues = monthDues.filter((d) => d.status === 'rejected');
+
+    const sumAmt = (arr: DuesPayment[]) => arr.reduce((s, d) => s + d.amount, 0);
+
+    y = ensureSpace(y, 34);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(30, 41, 59);
+    doc.text(
+      includeDetails
+        ? `Rekapitulasi Iuran Warga Periode ${monthLabel}`
+        : `Rekapitulasi Iuran Pribadi Anda Periode ${monthLabel}`,
+      14,
+      y,
+    );
+
+    autoTable(doc, {
+      startY: y + 2.5,
+      margin: { left: 14, right: 14 },
+      head: [['Status Verifikasi Iuran', 'Jumlah Transaksi', 'Total Nominal']],
+      body: [
+        ['Terverifikasi Lunas', `${verifiedDues.length} setoran`, formatRupiah(sumAmt(verifiedDues))],
+        ['Menunggu Verifikasi', `${pendingDues.length} setoran`, formatRupiah(sumAmt(pendingDues))],
+        ['Ditolak', `${rejectedDues.length} setoran`, formatRupiah(sumAmt(rejectedDues))],
+      ],
+      styles: { fontSize: 8.2, cellPadding: 2.2 },
+      headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255] },
+      columnStyles: {
+        1: { halign: 'center', cellWidth: 38 },
+        2: { halign: 'right', cellWidth: 46 },
+      },
+    });
+    y = getAutoTableY(doc, y + 28) + 6;
+  }
+
+  // Cash transactions ledger table for selected month
+  y = ensureSpace(y, 34);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(30, 41, 59);
+  doc.text(`Rincian Mutasi Kas RT (${monthLabel})`, 14, y);
+
+  const txRows = monthTransactions.map((t, idx) => [
+    String(idx + 1),
+    formatDateTimeID(t.createdAt),
+    t.type === 'income' ? 'Masuk' : 'Keluar',
+    CATEGORY_LABEL[t.category] || t.category,
+    t.title,
+    `${t.type === 'income' ? '+' : '-'}${formatRupiah(t.amount)}`,
+    t.recordedByName,
+  ]);
+
+  autoTable(doc, {
+    startY: y + 2.5,
+    margin: { left: 14, right: 14 },
+    head: [['No', 'Tanggal', 'Jenis', 'Kategori', 'Keterangan', 'Nominal', 'Petugas']],
+    body: txRows.length
+      ? txRows
+      : [['-', '-', '-', '-', `Belum ada mutasi kas tercatat pada ${monthLabel}`, '-', '-']],
+    styles: { fontSize: 7.8, cellPadding: 2.1 },
+    headStyles: { fillColor: [6, 78, 59], textColor: [255, 255, 255] },
+    alternateRowStyles: { fillColor: [248, 250, 252] },
+    columnStyles: {
+      0: { halign: 'center', cellWidth: 9 },
+      2: { halign: 'center', cellWidth: 16 },
+      5: { halign: 'right', cellWidth: 28 },
+    },
+  });
+  y = getAutoTableY(doc, y + 28) + 9;
+
+  // --- BAGIAN II: RINGKASAN KEPENDUDUKAN REAL-TIME ---
+  y = ensureSpace(y, 62);
+  y = drawSectionHeading(doc, 'BAGIAN II. RINGKASAN KEPENDUDUKAN REAL-TIME RT 32', y);
+
+  const pop = input.populationStats;
+  drawMetricBox(
+    doc,
+    14,
+    y,
+    boxW,
+    boxH,
+    'Total Penduduk Aktif',
+    `${pop.totalActiveResidents} jiwa`,
+    `Sinkron real-time · ${pop.updatedByName || 'Pengurus RT 32'}`,
+    [6, 78, 59],
+  );
+  drawMetricBox(
+    doc,
+    107,
+    y,
+    boxW,
+    boxH,
+    'Kepala Keluarga (KK) Aktif',
+    `${pop.totalHouseholds} KK`,
+    'Seluruh blok hunian lingkungan RT 32',
+    [15, 23, 42],
+  );
+  y += boxH + 3.5;
+
+  drawMetricBox(
+    doc,
+    14,
+    y,
+    boxW,
+    boxH,
+    'Akumulasi Penambahan Penduduk',
+    `+${pop.totalAdded} jiwa`,
+    'Warga baru & tambahan anggota keluarga',
+    [16, 185, 129],
+  );
+  drawMetricBox(
+    doc,
+    107,
+    y,
+    boxW,
+    boxH,
+    'Akumulasi Pengurangan / Pindah',
+    `-${pop.totalRemoved} jiwa`,
+    'Mutasi pindah keluar / meninggal dunia',
+    [217, 119, 6],
+  );
+  y += boxH + 4;
+
+  if (pop.lastActionNote) {
+    doc.setFillColor(241, 245, 249);
+    doc.roundedRect(14, y, 182, 8, 1.5, 1.5, 'F');
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(51, 65, 85);
+    const noteText = `Catatan Mutasi Terakhir: ${pop.lastActionNote}`;
+    doc.text(noteText.length > 105 ? `${noteText.slice(0, 102)}...` : noteText, 17, y + 5.2);
+    y += 12;
+  } else {
+    y += 2;
+  }
+
+  // Admin-only detailed resident composition & directory (respecting PII isolation)
+  const residents = input.residents || [];
+  if (includeDetails && residents.length > 0) {
+    const activeTetap = residents.filter((r) => r.status === 'aktif' && r.residentType === 'tetap');
+    const activeKontrak = residents.filter((r) => r.status === 'aktif' && r.residentType === 'kontrak');
+    const movedList = residents.filter((r) => r.status === 'pindah');
+    const deceasedList = residents.filter((r) => r.status === 'meninggal');
+    const sumMembers = (list: ResidentRecord[]) => list.reduce((s, r) => s + r.familyMembersCount, 0);
+
+    y = ensureSpace(y, 38);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(30, 41, 59);
+    doc.text('Komposisi & Status Kependudukan (Buku Induk Pengurus)', 14, y);
+
+    autoTable(doc, {
+      startY: y + 2.5,
+      margin: { left: 14, right: 14 },
+      head: [['Kategori Warga', 'Jumlah KK / Catatan', 'Total Jiwa']],
+      body: [
+        ['Warga Tetap (Aktif Tinggal)', `${activeTetap.length} KK`, `${sumMembers(activeTetap)} jiwa`],
+        ['Warga Kontrak (Aktif Tinggal)', `${activeKontrak.length} KK`, `${sumMembers(activeKontrak)} jiwa`],
+        ['Status Pindah Keluar', `${movedList.length} KK`, `${sumMembers(movedList)} jiwa`],
+        ['Status Meninggal Dunia', `${deceasedList.length} catatan`, `${sumMembers(deceasedList)} jiwa`],
+      ],
+      styles: { fontSize: 8.2, cellPadding: 2.2 },
+      headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255] },
+      columnStyles: {
+        1: { halign: 'center', cellWidth: 42 },
+        2: { halign: 'right', cellWidth: 36 },
+      },
+    });
+    y = getAutoTableY(doc, y + 32) + 6;
+
+    y = ensureSpace(y, 34);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(30, 41, 59);
+    doc.text(`Daftar Kepala Keluarga & Warga Tercatat (${residents.length} Catatan)`, 14, y);
+
+    const resRows = residents.map((r, idx) => [
+      String(idx + 1),
+      r.fullName,
+      r.houseBlock,
+      String(r.familyMembersCount),
+      r.residentType === 'tetap' ? 'Tetap' : 'Kontrak',
+      r.status.toUpperCase(),
+      r.notes || '-',
+    ]);
+
+    autoTable(doc, {
+      startY: y + 2.5,
+      margin: { left: 14, right: 14 },
+      head: [['No', 'Nama Kepala / Warga', 'Blok', 'Jiwa', 'Jenis', 'Status', 'Catatan']],
+      body: resRows,
+      styles: { fontSize: 7.8, cellPadding: 2.1 },
+      headStyles: { fillColor: [6, 78, 59], textColor: [255, 255, 255] },
+      alternateRowStyles: { fillColor: [248, 250, 252] },
+      columnStyles: {
+        0: { halign: 'center', cellWidth: 9 },
+        2: { cellWidth: 20 },
+        3: { halign: 'center', cellWidth: 12 },
+        4: { halign: 'center', cellWidth: 18 },
+        5: { halign: 'center', cellWidth: 22 },
+      },
+    });
+    y = getAutoTableY(doc, y + 28) + 9;
+  } else {
+    y = ensureSpace(y, 18);
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(226, 232, 240);
+    doc.roundedRect(14, y, 182, 12, 1.5, 1.5, 'FD');
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(8);
+    doc.setTextColor(71, 85, 105);
+    doc.text(
+      includeDetails
+        ? 'Belum ada catatan KK/warga di buku induk pengurus; statistik di atas bersumber dari ringkasan real-time.'
+        : 'Catatan Privasi: Daftar nama & data rinci KK bersifat terbatas bagi pengurus RT 32. Laporan publik menampilkan statistik agregat.',
+      17,
+      y + 7.2,
+    );
+    y += 18;
+  }
+
+  // --- BAGIAN III: PENGESAHAN PENGURUS RT 32 ---
+  y = ensureSpace(y, 46);
+  y = drawSectionHeading(doc, 'BAGIAN III. PENGESAHAN PENGURUS RT 32', y);
+
+  const dateFormatted = new Intl.DateTimeFormat('id-ID', {
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+  }).format(now);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(51, 65, 85);
+  doc.text(`Lingkungan RT 32 · Kricak, ${dateFormatted}`, 14, y + 1);
+
+  const sigTop = y + 8;
+  const cols = [
+    {
+      role: 'Ketua RT 32',
+      name: input.leadershipNames?.ketuaRt?.trim() || '.................................',
+      x: 42,
+    },
+    {
+      role: 'Sekretaris RT 32',
+      name: input.leadershipNames?.sekretaris?.trim() || '.................................',
+      x: 105,
+    },
+    {
+      role: 'Bendahara RT 32',
+      name: input.leadershipNames?.bendahara?.trim() || '.................................',
+      x: 168,
+    },
+  ];
+
+  cols.forEach((col) => {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(71, 85, 105);
+    doc.text('Mengetahui / Pengurus,', col.x, sigTop, { align: 'center' });
+
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(15, 23, 42);
+    doc.text(col.role, col.x, sigTop + 4.5, { align: 'center' });
+
+    doc.setDrawColor(148, 163, 184);
+    doc.line(col.x - 24, sigTop + 22, col.x + 24, sigTop + 22);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.text(col.name, col.x, sigTop + 26.5, { align: 'center' });
+  });
+
+  // --- Page Numbers & Footers across every page ---
+  const totalPages = doc.getNumberOfPages();
+  for (let i = 1; i <= totalPages; i += 1) {
+    doc.setPage(i);
+    doc.setDrawColor(226, 232, 240);
+    doc.line(14, pageHeight - 13, 196, pageHeight - 13);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text(`${brand} · Laporan Ringkasan Keuangan & Kependudukan (${monthLabel})`, 14, pageHeight - 8);
+    doc.text(`Halaman ${i} dari ${totalPages}`, 196, pageHeight - 8, { align: 'right' });
+  }
+
+  doc.save(`Laporan_Ringkasan_RT32_${monthKey}.pdf`);
+}
+
 

@@ -9,9 +9,11 @@ import {
   MessageCircle,
   Pencil,
   Plus,
+  Printer,
   QrCode,
   Receipt,
   RotateCcw,
+  Search,
   Trash2,
   Wallet,
   X,
@@ -25,6 +27,7 @@ import type {
   DuesCategory,
   DuesPayment,
   PaymentMethod,
+  PaymentStatus,
   SiteSettings,
 } from '../types';
 import {
@@ -46,6 +49,7 @@ interface FinanceViewProps {
   isAdmin: boolean;
   isSuperAdmin: boolean;
   isSignedIn: boolean;
+  currentUserUid?: string;
   siteSettings: SiteSettings;
   onRequireLogin: () => void;
   rtWhatsapp: string;
@@ -61,11 +65,25 @@ interface FinanceViewProps {
     note: string;
     proofImageUrl?: string;
   }) => Promise<string>;
+  onUpdateDuesPayment: (
+    payment: DuesPayment,
+    data: {
+      residentName: string;
+      houseBlock: string;
+      month: string;
+      category: DuesCategory;
+      amount: number;
+      method: PaymentMethod;
+      status: PaymentStatus;
+      note: string;
+      proofImageUrl?: string;
+    },
+  ) => Promise<boolean>;
   onVerifyDuesPayment: (
     payment: DuesPayment,
     decision: 'verified' | 'rejected',
   ) => Promise<void>;
-  onDeleteDuesPayment: (id: string) => Promise<void>;
+  onDeleteDuesPayment: (payment: DuesPayment, deleteLinkedCash?: boolean) => Promise<void>;
   onAddCashTransaction: (data: {
     type: CashType;
     category: CashCategory;
@@ -87,6 +105,7 @@ interface FinanceViewProps {
   ) => Promise<boolean>;
   onDeleteCashTransaction: (id: string) => Promise<void>;
   onSaveSiteSettings?: (data: Omit<SiteSettings, 'visibility' | 'updatedByName' | 'updatedAt'>) => Promise<boolean>;
+  onExportSummaryPDF?: (monthKey: string) => void;
 }
 
 const METHODS: PaymentMethod[] = ['QRIS', 'VA BRI', 'VA BCA', 'GoPay', 'OVO', 'Transfer Bank'];
@@ -101,6 +120,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
   isAdmin,
   isSuperAdmin,
   isSignedIn,
+  currentUserUid = '',
   siteSettings,
   onRequireLogin,
   rtWhatsapp,
@@ -109,12 +129,14 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
   duesPayments,
   transactions,
   onSubmitDuesPayment,
+  onUpdateDuesPayment,
   onVerifyDuesPayment,
   onDeleteDuesPayment,
   onAddCashTransaction,
   onUpdateCashTransaction,
   onDeleteCashTransaction,
   onSaveSiteSettings,
+  onExportSummaryPDF,
 }) => {
   const [selectedMonth, setSelectedMonth] = useState(getCurrentMonthKey());
   const [payCategory, setPayCategory] = useState<DuesCategory>('paket_lengkap');
@@ -148,8 +170,28 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
   const [txMonth, setTxMonth] = useState(getCurrentMonthKey());
   const [busyTx, setBusyTx] = useState(false);
   const [busyVerifyId, setBusyVerifyId] = useState<string | null>(null);
-
   const [ledgerFilter, setLedgerFilter] = useState<'all' | CashType>('all');
+
+  // Dues history filter + Edit/Delete modals
+  const [duesFilter, setDuesFilter] = useState<'all' | PaymentStatus>('all');
+  const [duesSearch, setDuesSearch] = useState('');
+  const [editingDues, setEditingDues] = useState<DuesPayment | null>(null);
+  const [editDuesName, setEditDuesName] = useState('');
+  const [editDuesBlock, setEditDuesBlock] = useState('');
+  const [editDuesMonth, setEditDuesMonth] = useState('');
+  const [editDuesCat, setEditDuesCat] = useState<DuesCategory>('paket_lengkap');
+  const [editDuesAmount, setEditDuesAmount] = useState('');
+  const [editDuesMethod, setEditDuesMethod] = useState<PaymentMethod>('QRIS');
+  const [editDuesStatus, setEditDuesStatus] = useState<PaymentStatus>('pending');
+  const [editDuesNote, setEditDuesNote] = useState('');
+  const [editDuesProofUrl, setEditDuesProofUrl] = useState('');
+  const [editDuesProofBusy, setEditDuesProofBusy] = useState(false);
+  const [editDuesError, setEditDuesError] = useState('');
+  const [savingDuesEdit, setSavingDuesEdit] = useState(false);
+
+  const [deletingDues, setDeletingDues] = useState<DuesPayment | null>(null);
+  const [deleteLinkedCash, setDeleteLinkedCash] = useState(true);
+  const [deletingDuesBusy, setDeletingDuesBusy] = useState(false);
 
   React.useEffect(() => {
     setDraftQrisUrl(siteSettings.qrisImageUrl || '');
@@ -215,6 +257,90 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
       0,
     );
   }, [transactions]);
+
+  const filteredDuesPayments = useMemo(() => {
+    const q = duesSearch.trim().toLowerCase();
+    return duesPayments.filter((d) => {
+      const matchStatus = duesFilter === 'all' || d.status === duesFilter;
+      const matchSearch =
+        !q ||
+        d.residentName.toLowerCase().includes(q) ||
+        d.houseBlock.toLowerCase().includes(q) ||
+        d.referenceCode.toLowerCase().includes(q) ||
+        d.month.toLowerCase().includes(q);
+      return matchStatus && matchSearch;
+    });
+  }, [duesPayments, duesFilter, duesSearch]);
+
+  const openEditDuesModal = (pay: DuesPayment) => {
+    setEditingDues(pay);
+    setEditDuesName(pay.residentName);
+    setEditDuesBlock(pay.houseBlock);
+    setEditDuesMonth(pay.month);
+    setEditDuesCat(pay.category);
+    setEditDuesAmount(String(pay.amount));
+    setEditDuesMethod(pay.method);
+    setEditDuesStatus(pay.status);
+    setEditDuesNote(pay.note || '');
+    setEditDuesProofUrl(pay.proofImageUrl || '');
+    setEditDuesError('');
+  };
+
+  const handleEditDuesProofUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setEditDuesError('');
+    setEditDuesProofBusy(true);
+    try {
+      const compressed = await compressImageFile(file, {
+        maxWidth: 960,
+        maxHeight: 1280,
+        maxChars: 240_000,
+      });
+      setEditDuesProofUrl(compressed);
+    } catch (err) {
+      setEditDuesError(err instanceof Error ? err.message : 'Gagal memproses foto bukti transfer.');
+    } finally {
+      setEditDuesProofBusy(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleSaveDuesEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingDues || savingDuesEdit) return;
+    const numericAmount = Number(editDuesAmount);
+    if (!numericAmount || numericAmount <= 0) {
+      setEditDuesError('Nominal pembayaran harus lebih dari Rp 0.');
+      return;
+    }
+    setEditDuesError('');
+    setSavingDuesEdit(true);
+    try {
+      const ok = await onUpdateDuesPayment(editingDues, {
+        residentName: editDuesName.trim() || editingDues.residentName,
+        houseBlock: editDuesBlock.trim() || editingDues.houseBlock,
+        month: editDuesMonth,
+        category: editDuesCat,
+        amount: numericAmount,
+        method: editDuesMethod,
+        status: editDuesStatus,
+        note: editDuesNote,
+        proofImageUrl: editDuesProofUrl,
+      });
+      if (ok) setEditingDues(null);
+    } finally {
+      setSavingDuesEdit(false);
+    }
+  };
+
+  const hasLinkedCashForDues = (pay: DuesPayment | null): boolean =>
+    Boolean(
+      pay &&
+        transactions.some((t) =>
+          Boolean(t.description && pay.referenceCode && t.description.includes(pay.referenceCode)),
+        ),
+    );
 
   const handleProofUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -399,6 +525,16 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
             <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
             <span>Unduh Excel</span>
           </button>
+          {onExportSummaryPDF && (
+            <button
+              type="button"
+              onClick={() => onExportSummaryPDF(selectedMonth)}
+              className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 transition-colors whitespace-nowrap shrink-0 leading-none"
+            >
+              <Printer className="w-3.5 h-3.5 shrink-0" />
+              <span>Ringkasan Lengkap PDF</span>
+            </button>
+          )}
         </div>
       </section>
 
@@ -957,15 +1093,54 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
 
       {/* Dues Payment History & Official Receipt Download */}
       <section className="bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl p-6 space-y-4">
-        <div>
-          <h2 className="font-editorial text-xl font-semibold text-slate-900 dark:text-slate-50">
-            {isAdmin ? 'Verifikasi & Riwayat Pembayaran Iuran Warga' : 'Riwayat & Kwitansi Pembayaran Iuran Saya'}
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            {isAdmin
-              ? 'Verifikasi setoran masuk untuk langsung mencatat pemasukan ke Buku Kas RT secara real-time'
-              : 'Unduh kwitansi digital resmi (PDF) untuk setiap pembayaran Anda'}
-          </p>
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div>
+            <h2 className="font-editorial text-xl font-semibold text-slate-900 dark:text-slate-50">
+              {isAdmin ? 'Verifikasi & Riwayat Pembayaran Iuran Warga' : 'Riwayat & Kwitansi Pembayaran Iuran Saya'}
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              {isAdmin
+                ? 'Verifikasi, edit rincian setoran (otomatis sinkron dengan Buku Kas RT), atau hapus catatan iuran warga'
+                : 'Unduh kwitansi PDF atau ubah/batalkan setoran yang masih berstatus Menunggu Verifikasi'}
+            </p>
+          </div>
+          {isSignedIn && duesPayments.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={duesSearch}
+                  onChange={(e) => setDuesSearch(e.target.value)}
+                  placeholder="Cari nama, blok, kode..."
+                  className="h-8 pl-8 pr-3 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 w-44 sm:w-52"
+                />
+              </div>
+              <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800">
+                {(
+                  [
+                    ['all', 'Semua'],
+                    ['pending', 'Menunggu'],
+                    ['verified', 'Lunas'],
+                    ['rejected', 'Ditolak'],
+                  ] as const
+                ).map(([st, lbl]) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setDuesFilter(st)}
+                    className={`h-6 px-2.5 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap leading-none ${
+                      duesFilter === st
+                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {!isSignedIn ? (
@@ -981,13 +1156,15 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
               Masuk Sekarang
             </button>
           </div>
-        ) : duesPayments.length === 0 ? (
+        ) : filteredDuesPayments.length === 0 ? (
           <p className="py-6 text-sm text-slate-500 dark:text-slate-400">
-            Belum ada riwayat pembayaran iuran tercatat.
+            {duesPayments.length === 0
+              ? 'Belum ada riwayat pembayaran iuran tercatat.'
+              : 'Tidak ada pembayaran iuran yang cocok dengan filter pencarian ini.'}
           </p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[600px] text-left border-collapse">
+            <table className="w-full min-w-[660px] text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
                   <th className="py-2.5 pr-4 font-medium">Referensi &amp; Warga</th>
@@ -997,113 +1174,127 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
-                {duesPayments.map((pay) => (
-                  <tr key={pay.id}>
-                    <td className="py-3 pr-4 align-middle">
-                      <div className="font-mono-num text-xs font-semibold text-slate-900 dark:text-slate-100">
-                        {pay.referenceCode}
-                      </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                        {pay.residentName} · {pay.houseBlock}
-                      </div>
-                    </td>
-                    <td className="py-3 px-3 align-middle text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                      <span className="font-mono-num">{pay.month}</span> · {pay.method}
-                    </td>
-                    <td className="py-3 px-3 align-middle text-right font-mono-num font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
-                      {formatRupiah(pay.amount)}
-                    </td>
-                    <td className="py-3 pl-3 align-middle text-right">
-                      <div className="inline-flex items-center justify-end gap-2">
-                        <span
-                          className={`text-xs font-medium whitespace-nowrap ${
-                            pay.status === 'verified'
-                              ? 'text-emerald-700 dark:text-emerald-400'
-                              : pay.status === 'rejected'
-                                ? 'text-red-600 dark:text-red-400'
-                                : 'text-amber-600 dark:text-amber-400'
-                          }`}
-                        >
-                          {STATUS_LABEL[pay.status]}
-                        </span>
-                        {pay.proofImageUrl && (
+                {filteredDuesPayments.map((pay) => {
+                  const canEditDues =
+                    isAdmin || (isSignedIn && Boolean(currentUserUid) && pay.uid === currentUserUid && pay.status === 'pending');
+                  const canDeleteDues =
+                    isAdmin || (isSignedIn && Boolean(currentUserUid) && pay.uid === currentUserUid && pay.status === 'pending');
+
+                  return (
+                    <tr key={pay.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                      <td className="py-3 pr-4 align-middle">
+                        <div className="font-mono-num text-xs font-semibold text-slate-900 dark:text-slate-100">
+                          {pay.referenceCode}
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                          {pay.residentName} · {pay.houseBlock}
+                          {pay.note ? ` · "${pay.note}"` : ''}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 align-middle text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                        <span className="font-mono-num">{pay.month}</span> · {pay.method}
+                      </td>
+                      <td className="py-3 px-3 align-middle text-right font-mono-num font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                        {formatRupiah(pay.amount)}
+                      </td>
+                      <td className="py-3 pl-3 align-middle text-right">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <span
+                            className={`text-xs font-medium whitespace-nowrap mr-1 ${
+                              pay.status === 'verified'
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : pay.status === 'rejected'
+                                  ? 'text-red-600 dark:text-red-400'
+                                  : 'text-amber-600 dark:text-amber-400'
+                            }`}
+                          >
+                            {STATUS_LABEL[pay.status]}
+                          </span>
+                          {pay.proofImageUrl && (
+                            <button
+                              type="button"
+                              onClick={() => setViewingProofPayment(pay)}
+                              title="Lihat Bukti Pembayaran"
+                              className="inline-flex items-center justify-center gap-1 h-8 px-2.5 text-xs font-medium rounded-md border border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 whitespace-nowrap shrink-0 leading-none"
+                            >
+                              <Eye className="w-3.5 h-3.5 shrink-0" />
+                              <span>Bukti</span>
+                            </button>
+                          )}
                           <button
                             type="button"
-                            onClick={() => setViewingProofPayment(pay)}
-                            title="Lihat Bukti Pembayaran"
-                            className="inline-flex items-center justify-center gap-1 h-8 px-2.5 text-xs font-medium rounded-md border border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 whitespace-nowrap shrink-0 leading-none"
+                            onClick={() => exportDuesReceiptPDF(pay, siteSettings.portalName)}
+                            title="Unduh Kwitansi PDF"
+                            className="inline-flex items-center justify-center gap-1 h-8 px-2.5 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 leading-none"
                           >
-                            <Eye className="w-3.5 h-3.5 shrink-0" />
-                            <span>Bukti</span>
+                            <Receipt className="w-3.5 h-3.5 shrink-0" />
+                            <span>Kwitansi</span>
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => exportDuesReceiptPDF(pay, siteSettings.portalName)}
-                          title="Unduh Kwitansi PDF"
-                          className="inline-flex items-center justify-center gap-1 h-8 px-2.5 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 leading-none"
-                        >
-                          <Receipt className="w-3.5 h-3.5 shrink-0" />
-                          <span>Kwitansi</span>
-                        </button>
-                        {isAdmin && pay.status === 'pending' && (
-                          <>
+                          {isAdmin && pay.status === 'pending' && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={busyVerifyId === pay.id}
+                                onClick={async () => {
+                                  setBusyVerifyId(pay.id);
+                                  try {
+                                    await onVerifyDuesPayment(pay, 'verified');
+                                  } finally {
+                                    setBusyVerifyId(null);
+                                  }
+                                }}
+                                title="Verifikasi & Catat ke Kas"
+                                className="inline-flex items-center justify-center w-8 h-8 rounded-md text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/50 disabled:opacity-50 shrink-0"
+                              >
+                                <CheckCircle2 className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyVerifyId === pay.id}
+                                onClick={async () => {
+                                  setBusyVerifyId(pay.id);
+                                  try {
+                                    await onVerifyDuesPayment(pay, 'rejected');
+                                  } finally {
+                                    setBusyVerifyId(null);
+                                  }
+                                }}
+                                title="Tolak Pembayaran"
+                                className="inline-flex items-center justify-center w-8 h-8 rounded-md text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/50 disabled:opacity-50 shrink-0"
+                              >
+                                <XCircle className="w-4 h-4" />
+                              </button>
+                            </>
+                          )}
+                          {canEditDues && (
+                            <button
+                              type="button"
+                              onClick={() => openEditDuesModal(pay)}
+                              title="Edit Pembayaran Iuran"
+                              className="inline-flex items-center justify-center w-8 h-8 rounded-md text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 dark:text-slate-400 dark:hover:text-emerald-400 dark:hover:bg-emerald-950/40 shrink-0"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {(isSuperAdmin || canDeleteDues) && (
                             <button
                               type="button"
                               disabled={busyVerifyId === pay.id}
-                              onClick={async () => {
-                                setBusyVerifyId(pay.id);
-                                try {
-                                  await onVerifyDuesPayment(pay, 'verified');
-                                } finally {
-                                  setBusyVerifyId(null);
-                                }
+                              onClick={() => {
+                                setDeletingDues(pay);
+                                setDeleteLinkedCash(true);
                               }}
-                              title="Verifikasi & Catat ke Kas"
-                              className="inline-flex items-center justify-center w-8 h-8 rounded-md text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/50 disabled:opacity-50 shrink-0"
+                              title="Hapus Pembayaran Iuran"
+                              className="inline-flex items-center justify-center w-8 h-8 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/50 disabled:opacity-50 shrink-0"
                             >
-                              <CheckCircle2 className="w-4 h-4" />
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
-                            <button
-                              type="button"
-                              disabled={busyVerifyId === pay.id}
-                              onClick={async () => {
-                                setBusyVerifyId(pay.id);
-                                try {
-                                  await onVerifyDuesPayment(pay, 'rejected');
-                                } finally {
-                                  setBusyVerifyId(null);
-                                }
-                              }}
-                              title="Tolak Pembayaran"
-                              className="inline-flex items-center justify-center w-8 h-8 rounded-md text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/50 disabled:opacity-50 shrink-0"
-                            >
-                              <XCircle className="w-4 h-4" />
-                            </button>
-                          </>
-                        )}
-                        {(isSuperAdmin || isAdmin) && (
-                          <button
-                            type="button"
-                            disabled={busyVerifyId === pay.id}
-                            onClick={async () => {
-                              setBusyVerifyId(pay.id);
-                              try {
-                                await onDeleteDuesPayment(pay.id);
-                              } finally {
-                                setBusyVerifyId(null);
-                              }
-                            }}
-                            title="Hapus Catatan Iuran"
-                            className="inline-flex items-center justify-center w-8 h-8 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/50 disabled:opacity-50 shrink-0"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -1254,6 +1445,324 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                 </button>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Modal Edit Pembayaran Iuran Digital */}
+      {editingDues && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !savingDuesEdit && setEditingDues(null)}
+        >
+          <div
+            className="w-full max-w-lg bg-white dark:bg-[#0D131F] border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="font-editorial text-lg font-semibold text-slate-900 dark:text-slate-50">
+                  Edit Pembayaran Iuran Digital
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Kode Ref: <span className="font-mono-num font-semibold">{editingDues.referenceCode}</span>
+                  {isAdmin ? ' · Perubahan terverifikasi otomatis sinkron ke Buku Kas RT' : ' · Berlaku selama belum diverifikasi'}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={savingDuesEdit}
+                onClick={() => setEditingDues(null)}
+                aria-label="Tutup form edit iuran"
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveDuesEdit} className="space-y-3.5">
+              {isAdmin && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Nama Warga
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={80}
+                      value={editDuesName}
+                      onChange={(e) => setEditDuesName(e.target.value)}
+                      className="w-full h-9 px-3 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Blok / No. Rumah
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={32}
+                      value={editDuesBlock}
+                      onChange={(e) => setEditDuesBlock(e.target.value)}
+                      className="w-full h-9 px-3 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Bulan Iuran
+                  </label>
+                  <input
+                    type="month"
+                    required
+                    value={editDuesMonth}
+                    onChange={(e) => setEditDuesMonth(e.target.value)}
+                    className="w-full h-9 px-3 text-xs font-mono-num rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Metode Pembayaran
+                  </label>
+                  <select
+                    value={editDuesMethod}
+                    onChange={(e) => setEditDuesMethod(e.target.value as PaymentMethod)}
+                    className="w-full h-9 px-3 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                  >
+                    {METHODS.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Paket Iuran
+                  </label>
+                  <select
+                    value={editDuesCat}
+                    onChange={(e) => {
+                      const nextCat = e.target.value as DuesCategory;
+                      setEditDuesCat(nextCat);
+                      const matched = duesPackages.find((p) => p.value === nextCat);
+                      if (matched) setEditDuesAmount(String(matched.amount));
+                    }}
+                    className="w-full h-9 px-3 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                  >
+                    {duesPackages.map((pkg) => (
+                      <option key={pkg.value} value={pkg.value}>
+                        {pkg.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Nominal (Rp)
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={1000}
+                    max={50000000}
+                    disabled={!isAdmin}
+                    value={editDuesAmount}
+                    onChange={(e) => setEditDuesAmount(e.target.value)}
+                    className="w-full h-9 px-3 text-xs font-mono-num rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 disabled:opacity-70"
+                  />
+                </div>
+              </div>
+
+              {isAdmin && (
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Status Verifikasi
+                  </label>
+                  <select
+                    value={editDuesStatus}
+                    onChange={(e) => setEditDuesStatus(e.target.value as PaymentStatus)}
+                    className="w-full h-9 px-3 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                  >
+                    <option value="pending">Menunggu Verifikasi</option>
+                    <option value="verified">Terverifikasi Lunas (Masuk Buku Kas)</option>
+                    <option value="rejected">Ditolak</option>
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Catatan Tambahan
+                </label>
+                <input
+                  type="text"
+                  maxLength={240}
+                  value={editDuesNote}
+                  onChange={(e) => setEditDuesNote(e.target.value)}
+                  placeholder="Catatan opsional pembayaran..."
+                  className="w-full h-9 px-3 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                />
+              </div>
+
+              <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Bukti Transfer / Screenshot
+                  </span>
+                  {editDuesProofUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setEditDuesProofUrl('')}
+                      className="text-[11px] text-red-600 hover:underline"
+                    >
+                      Hapus Bukti
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-3">
+                  <label className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap shrink-0">
+                    <ImagePlus className="w-3.5 h-3.5 shrink-0 text-emerald-700 dark:text-emerald-400" />
+                    <span>{editDuesProofBusy ? 'Mengompres...' : editDuesProofUrl ? 'Ganti Foto Bukti' : 'Upload Bukti'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleEditDuesProofUpload}
+                      className="sr-only"
+                    />
+                  </label>
+                  {editDuesProofUrl ? (
+                    <img
+                      src={editDuesProofUrl}
+                      alt="Pratinjau bukti transfer"
+                      referrerPolicy="no-referrer"
+                      className="w-12 h-12 rounded-md object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                    />
+                  ) : (
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Belum ada lampiran bukti foto.
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {editDuesError && (
+                <p className="text-xs text-red-600 dark:text-red-400">{editDuesError}</p>
+              )}
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={savingDuesEdit}
+                  onClick={() => setEditingDues(null)}
+                  className="h-9 px-4 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingDuesEdit || editDuesProofBusy}
+                  className="h-9 px-5 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] disabled:opacity-60"
+                >
+                  {savingDuesEdit ? 'Menyimpan...' : 'Simpan Perubahan'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Konfirmasi Hapus Pembayaran Iuran */}
+      {deletingDues && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !deletingDuesBusy && setDeletingDues(null)}
+        >
+          <div
+            className="w-full max-w-md bg-white dark:bg-[#0D131F] border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="font-editorial text-lg font-semibold text-slate-900 dark:text-slate-50">
+                  Hapus Pembayaran Iuran?
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Tindakan ini akan menghapus catatan setoran iuran secara permanen.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={deletingDuesBusy}
+                onClick={() => setDeletingDues(null)}
+                aria-label="Tutup konfirmasi hapus"
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1 text-xs">
+              <div className="font-mono-num font-bold text-slate-900 dark:text-slate-100">
+                {deletingDues.referenceCode} · {deletingDues.month}
+              </div>
+              <div className="text-slate-600 dark:text-slate-300">
+                {deletingDues.residentName} ({deletingDues.houseBlock}) · {deletingDues.method}
+              </div>
+              <div className="font-mono-num font-semibold text-emerald-700 dark:text-emerald-400">
+                {formatRupiah(deletingDues.amount)} ({STATUS_LABEL[deletingDues.status]})
+              </div>
+            </div>
+
+            {isAdmin && hasLinkedCashForDues(deletingDues) && (
+              <label className="flex items-start gap-2.5 p-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/70 text-xs text-amber-900 dark:text-amber-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={deleteLinkedCash}
+                  onChange={(e) => setDeleteLinkedCash(e.target.checked)}
+                  className="mt-0.5 rounded border-amber-400 text-amber-600"
+                />
+                <span>
+                  Hapus juga catatan pemasukan kas terkait (<span className="font-mono-num font-semibold">Ref {deletingDues.referenceCode}</span>) di Buku Kas RT agar saldo kas tetap akurat.
+                </span>
+              </label>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={deletingDuesBusy}
+                onClick={() => setDeletingDues(null)}
+                className="h-9 px-4 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={deletingDuesBusy}
+                onClick={async () => {
+                  const target = deletingDues;
+                  setDeletingDuesBusy(true);
+                  try {
+                    await onDeleteDuesPayment(target, deleteLinkedCash);
+                    setDeletingDues(null);
+                  } finally {
+                    setDeletingDuesBusy(false);
+                  }
+                }}
+                className="h-9 px-4 text-xs font-semibold rounded-lg bg-red-600 text-white hover:bg-red-700 disabled:opacity-60"
+              >
+                {deletingDuesBusy ? 'Menghapus...' : 'Ya, Hapus Pembayaran'}
+              </button>
+            </div>
           </div>
         </div>
       )}

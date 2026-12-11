@@ -70,6 +70,7 @@ import type {
   NavTab,
   PanicAlert,
   PaymentMethod,
+  PaymentStatus,
   Poll,
   PopulationStats,
   ResidentChangeType,
@@ -104,6 +105,7 @@ import {
   getCurrentMonthKey,
   toDateObj,
 } from './utils/format';
+import { exportExecutiveSummaryPDF } from './utils/exportReports';
 import { AuthModal, type LoginMode } from './components/AuthModal';
 import { QuickSearchModal } from './components/QuickSearchModal';
 import { PanicModal } from './components/PanicModal';
@@ -1679,14 +1681,153 @@ export default function App() {
     }
   };
 
-  const handleDeleteDuesPayment = async (id: string) => {
-    if (!user || !isAdmin) return;
+  const handleUpdateDuesPayment = async (
+    payment: DuesPayment,
+    data: {
+      residentName: string;
+      houseBlock: string;
+      month: string;
+      category: DuesCategory;
+      amount: number;
+      method: PaymentMethod;
+      status: PaymentStatus;
+      note: string;
+      proofImageUrl?: string;
+    },
+  ): Promise<boolean> => {
+    if (!user) return false;
+    const isOwnerPending = !isAdmin && payment.uid === user.uid && payment.status === 'pending';
+    if (!isAdmin && !isOwnerPending) {
+      pushToast('Akses Ditolak', 'Pembayaran yang sudah diproses hanya dapat diubah oleh pengurus.', 'warning');
+      return false;
+    }
+
     try {
-      await deleteDoc(doc(db, 'dues_payments', id));
-      await recordActivityLog('iuran', 'Menghapus catatan pembayaran iuran');
-      pushToast('Catatan Iuran Dihapus', 'Data pembayaran telah dihapus.', 'info');
+      const payRef = doc(db, 'dues_payments', payment.id);
+      if (!isAdmin) {
+        await updateDoc(payRef, {
+          month: data.month,
+          category: data.category,
+          amount: data.amount,
+          method: data.method,
+          note: clampText(data.note, 240),
+          proofImageUrl: clampText(data.proofImageUrl ?? payment.proofImageUrl ?? '', 280000),
+          updatedAt: serverTimestamp(),
+        });
+        await recordActivityLog('iuran', `Memperbarui pembayaran iuran ${payment.referenceCode}`, `${data.month} · ${data.method}`);
+        pushToast('Pembayaran Diperbarui', `Iuran ${payment.referenceCode} berhasil disimpan.`, 'success');
+        return true;
+      }
+
+      const paySnap = await getDoc(payRef);
+      if (!paySnap.exists()) {
+        pushToast('Data Tidak Ditemukan', 'Catatan iuran ini sudah tidak tersedia.', 'warning');
+        return false;
+      }
+      const existing = paySnap.data() as DuesPayment;
+      const cleanName = clampText(data.residentName, 80) || existing.residentName;
+      const cleanBlock = clampText(data.houseBlock, 32) || existing.houseBlock;
+      const linkedCash = transactions.filter((t) =>
+        Boolean(t.description && existing.referenceCode && t.description.includes(existing.referenceCode)),
+      );
+
+      const batch = writeBatch(db);
+      batch.update(payRef, {
+        residentName: cleanName,
+        houseBlock: cleanBlock,
+        month: data.month,
+        category: data.category,
+        amount: data.amount,
+        method: data.method,
+        status: data.status,
+        note: clampText(data.note, 240),
+        proofImageUrl: clampText(data.proofImageUrl ?? existing.proofImageUrl ?? '', 280000),
+        updatedAt: serverTimestamp(),
+      });
+
+      if (data.status === 'verified') {
+        if (linkedCash.length > 0) {
+          linkedCash.forEach((tx) => {
+            batch.update(doc(db, 'cash_transactions', tx.id), {
+              title: clampText(`Iuran ${data.month} — ${cleanName} (${cleanBlock})`, 120),
+              description: clampText(`Pembayaran digital ${data.method} · Ref ${existing.referenceCode}`, 400),
+              amount: data.amount,
+              month: data.month,
+              updatedAt: serverTimestamp(),
+            });
+          });
+        } else {
+          const txId = generateSafeId('tx');
+          batch.set(doc(db, 'cash_transactions', txId), {
+            visibility: 'rt32_public',
+            type: 'income',
+            category: 'iuran_warga',
+            title: clampText(`Iuran ${data.month} — ${cleanName} (${cleanBlock})`, 120),
+            description: clampText(`Pembayaran digital ${data.method} · Ref ${existing.referenceCode}`, 400),
+            amount: data.amount,
+            month: data.month,
+            recordedByUid: user.uid,
+            recordedByName: clampText(profile?.displayName || 'Bendahara RT 32', 80),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } else if (linkedCash.length > 0) {
+        linkedCash.forEach((tx) => {
+          batch.delete(doc(db, 'cash_transactions', tx.id));
+        });
+      }
+
+      await batch.commit();
+      await recordActivityLog('iuran', `Memperbarui pembayaran iuran ${existing.referenceCode}`, `${cleanName} · ${data.status.toUpperCase()}`);
+      pushToast('Pembayaran Iuran Diperbarui', `${cleanName} (${existing.referenceCode}) tersimpan real-time.`, 'success');
+      return true;
     } catch (err) {
-      reportFirestoreFailure(err, OperationType.DELETE, `dues_payments/${id}`, 'Gagal Menghapus Iuran');
+      reportFirestoreFailure(err, OperationType.UPDATE, `dues_payments/${payment.id}`, 'Gagal Mengubah Pembayaran Iuran');
+      return false;
+    }
+  };
+
+  const handleDeleteDuesPayment = async (payment: DuesPayment, deleteLinkedCash = true) => {
+    if (!user) return;
+    const isOwnerPending = !isAdmin && payment.uid === user.uid && payment.status === 'pending';
+    if (!isAdmin && !isOwnerPending) {
+      pushToast('Akses Ditolak', 'Hanya iuran menunggu verifikasi milik Anda atau pengurus yang dapat menghapus.', 'warning');
+      return;
+    }
+    try {
+      const linkedCash =
+        isAdmin && deleteLinkedCash
+          ? transactions.filter((t) =>
+              Boolean(t.description && payment.referenceCode && t.description.includes(payment.referenceCode)),
+            )
+          : [];
+
+      if (linkedCash.length > 0) {
+        const batch = writeBatch(db);
+        batch.delete(doc(db, 'dues_payments', payment.id));
+        linkedCash.forEach((tx) => {
+          batch.delete(doc(db, 'cash_transactions', tx.id));
+        });
+        await batch.commit();
+      } else {
+        await deleteDoc(doc(db, 'dues_payments', payment.id));
+      }
+
+      await recordActivityLog(
+        'iuran',
+        `Menghapus pembayaran iuran ${payment.referenceCode}`,
+        linkedCash.length > 0 ? 'Termasuk entri kas terkait' : undefined,
+      );
+      pushToast(
+        'Catatan Iuran Dihapus',
+        linkedCash.length > 0
+          ? `Pembayaran ${payment.referenceCode} & entri kas terkait telah dihapus.`
+          : `Data pembayaran ${payment.referenceCode} telah dihapus.`,
+        'info',
+      );
+    } catch (err) {
+      reportFirestoreFailure(err, OperationType.DELETE, `dues_payments/${payment.id}`, 'Gagal Menghapus Iuran');
     }
   };
 
@@ -3149,6 +3290,38 @@ export default function App() {
       ? `${staffMarker.roleLabel} · ${residentName}`
       : residentName;
 
+  const handleExportExecutiveSummaryPDF = (monthKey = getCurrentMonthKey()) => {
+    const ketuaRt =
+      staffMembers.find((m) => m.active && m.position === 'ketua_rt')?.displayName ||
+      contacts.find((c) => c.category === 'pengurus_rt' && /ketua/i.test(c.role))?.name;
+    const sekretaris =
+      staffMembers.find((m) => m.active && m.position === 'sekretaris')?.displayName ||
+      contacts.find((c) => c.category === 'pengurus_rt' && /sekretaris/i.test(c.role))?.name;
+    const bendahara =
+      staffMembers.find((m) => m.active && m.position === 'bendahara')?.displayName ||
+      contacts.find((c) => c.category === 'pengurus_rt' && /bendahara/i.test(c.role))?.name ||
+      (isSuperAdmin ? residentName : undefined);
+
+    exportExecutiveSummaryPDF({
+      portalName: siteSettings.portalName,
+      portalTagline: siteSettings.portalTagline,
+      monthKey,
+      netCashBalance,
+      transactions,
+      duesPayments,
+      populationStats: effectivePopulationStats,
+      residents: isAdmin ? residents : [],
+      includeResidentDetails: isAdmin,
+      printedByName: user ? residentName : 'Warga / Pengunjung Publik',
+      leadershipNames: { ketuaRt, sekretaris, bendahara },
+    });
+    pushToast(
+      'Laporan Ringkasan PDF Siap',
+      'Ringkasan keuangan dan kependudukan RT 32 berhasil dicetak ke format PDF.',
+      'success',
+    );
+  };
+
   return (
     <div className="min-h-screen bg-[#F6F7F9] dark:bg-[#070B12] text-slate-900 dark:text-slate-100 flex flex-col">
       {/* Top Bar (Strict 3-Zone Contract) */}
@@ -3358,6 +3531,7 @@ export default function App() {
               onResolvePanic={handleResolvePanic}
               onDeletePanic={handleDeletePanic}
               onSaveSiteSettings={handleSaveSiteSettings}
+              onExportSummaryPDF={() => handleExportExecutiveSummaryPDF()}
               onSeedInitialData={handleSeedInitialData}
               needsSeeding={!hasFirestorePublicData}
             />
@@ -3368,6 +3542,7 @@ export default function App() {
               isAdmin={isAdmin}
               isSuperAdmin={isSuperAdmin}
               isSignedIn={Boolean(user)}
+              currentUserUid={user?.uid || ''}
               siteSettings={siteSettings}
               onRequireLogin={() => setAuthModalOpen(true)}
               rtWhatsapp={rtWhatsapp}
@@ -3376,12 +3551,14 @@ export default function App() {
               duesPayments={duesPayments}
               transactions={transactions}
               onSubmitDuesPayment={handleSubmitDuesPayment}
+              onUpdateDuesPayment={handleUpdateDuesPayment}
               onVerifyDuesPayment={handleVerifyDuesPayment}
               onDeleteDuesPayment={handleDeleteDuesPayment}
               onAddCashTransaction={handleAddCashTransaction}
               onUpdateCashTransaction={handleUpdateCashTransaction}
               onDeleteCashTransaction={handleDeleteCashTransaction}
               onSaveSiteSettings={handleSaveSiteSettings}
+              onExportSummaryPDF={(m) => handleExportExecutiveSummaryPDF(m)}
             />
           )}
 
@@ -3408,6 +3585,7 @@ export default function App() {
               onToggleStaffMember={handleToggleStaffMember}
               onRevokeStaffMember={handleRevokeStaffMember}
               onSaveSiteSettings={handleSaveSiteSettings}
+              onExportSummaryPDF={() => handleExportExecutiveSummaryPDF()}
             />
           )}
 

@@ -7,6 +7,7 @@ import {
   Minus,
   Pencil,
   Plus,
+  Printer,
   RefreshCw,
   RotateCcw,
   Search,
@@ -82,6 +83,7 @@ interface ResidentsStaffViewProps {
   onToggleStaffMember: (member: StaffMarker) => Promise<void>;
   onRevokeStaffMember: (member: StaffMarker) => Promise<void>;
   onSaveSiteSettings: (data: Omit<SiteSettings, 'visibility' | 'updatedByName' | 'updatedAt'>) => Promise<boolean>;
+  onExportSummaryPDF?: () => void;
 }
 
 const STATUS_LABEL: Record<ResidentStatus, string> = {
@@ -112,6 +114,7 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
   onToggleStaffMember,
   onRevokeStaffMember,
   onSaveSiteSettings,
+  onExportSummaryPDF,
 }) => {
   // Resident state
   const [showResForm, setShowResForm] = useState(false);
@@ -392,44 +395,56 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
             Pemantauan penambahan/pengurangan penduduk secara langsung, akun login khusus Ketua RT, Sekretaris &amp; Divisi, serta kendali portal Super Admin.
           </p>
         </div>
-        {isAdmin && (
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {onReconcilePopulationStats && (
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {onExportSummaryPDF && (
+            <button
+              type="button"
+              onClick={onExportSummaryPDF}
+              className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 whitespace-nowrap leading-none"
+            >
+              <Printer className="w-3.5 h-3.5 shrink-0" />
+              <span>Ringkasan Lengkap PDF</span>
+            </button>
+          )}
+          {isAdmin && (
+            <>
+              {onReconcilePopulationStats && (
+                <button
+                  type="button"
+                  disabled={reconciling}
+                  onClick={async () => {
+                    setReconciling(true);
+                    try {
+                      await onReconcilePopulationStats();
+                    } finally {
+                      setReconciling(false);
+                    }
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold rounded-lg border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 disabled:opacity-60 whitespace-nowrap leading-none"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${reconciling ? 'animate-spin' : ''}`} />
+                  <span>{reconciling ? 'Menyinkronkan...' : 'Sinkronkan Statistik'}</span>
+                </button>
+              )}
               <button
                 type="button"
-                disabled={reconciling}
-                onClick={async () => {
-                  setReconciling(true);
-                  try {
-                    await onReconcilePopulationStats();
-                  } finally {
-                    setReconciling(false);
-                  }
-                }}
-                className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold rounded-lg border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 disabled:opacity-60 whitespace-nowrap leading-none"
+                onClick={() => exportResidentsPDF(residents, siteSettings.portalName)}
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap leading-none"
               >
-                <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${reconciling ? 'animate-spin' : ''}`} />
-                <span>{reconciling ? 'Menyinkronkan...' : 'Sinkronkan Statistik'}</span>
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>Unduh PDF</span>
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => exportResidentsPDF(residents, siteSettings.portalName)}
-              className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap leading-none"
-            >
-              <Download className="w-3.5 h-3.5 shrink-0" />
-              <span>Unduh PDF</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => exportResidentsExcel(residents)}
-              className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] whitespace-nowrap leading-none"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
-              <span>Unduh Excel</span>
-            </button>
-          </div>
-        )}
+              <button
+                type="button"
+                onClick={() => exportResidentsExcel(residents)}
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] whitespace-nowrap leading-none"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
+                <span>Unduh Excel</span>
+              </button>
+            </>
+          )}
+        </div>
       </section>
 
       {/* Public Real-Time Population Summary Strip */}

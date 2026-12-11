@@ -10,6 +10,7 @@ import {
   Pencil,
   Phone,
   Plus,
+  Printer,
   RotateCcw,
   Send,
   ShieldAlert,
@@ -115,6 +116,7 @@ interface HomeViewProps {
   onResolvePanic: (alertId: string, nextStatus: 'ditangani' | 'selesai') => Promise<void>;
   onDeletePanic: (alertId: string) => Promise<void>;
   onSaveSiteSettings: (data: Omit<SiteSettings, 'visibility' | 'updatedByName' | 'updatedAt'>) => Promise<boolean>;
+  onExportSummaryPDF?: () => void;
   onSeedInitialData?: () => Promise<void>;
   needsSeeding: boolean;
 }
@@ -160,6 +162,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onResolvePanic,
   onDeletePanic,
   onSaveSiteSettings,
+  onExportSummaryPDF,
   onSeedInitialData,
   needsSeeding,
 }) => {
@@ -810,6 +813,27 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </section>
 
       {/* Executive Cross-Module KPI Strip */}
+      {onExportSummaryPDF && (
+        <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-[#0D131F] border border-slate-200/90 dark:border-slate-800/80 rounded-xl px-5 py-3.5">
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Ringkasan Keuangan &amp; Kependudukan Terintegrasi
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Cetak dokumen PDF resmi berisi saldo kas, mutasi periode berjalan, statistik warga real-time, dan kolom pengesahan pengurus.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onExportSummaryPDF}
+            className="inline-flex items-center justify-center gap-1.5 h-9 px-4 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] transition-colors whitespace-nowrap shrink-0 leading-none"
+          >
+            <Printer className="w-3.5 h-3.5 shrink-0" />
+            <span>Cetak Ringkasan PDF</span>
+          </button>
+        </section>
+      )}
+
       <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <button
           type="button"
