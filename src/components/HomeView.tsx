@@ -35,7 +35,7 @@ import type {
   ResidentRecord,
   SiteSettings,
 } from '../types';
-import { buildWhatsAppLink, formatDateTimeID, formatRupiah } from '../utils/format';
+import { buildWhatsAppLink, formatDateTimeID, formatRupiah, isValidImageRef } from '../utils/format';
 import { compressImageFile } from '../utils/imageUpload';
 import heroCommunityImg from '../assets/images/hero_rt32_community_1796786241082.jpg';
 import activityGotongRoyongImg from '../assets/images/activity_gotong_royong_1796786240650.jpg';
@@ -192,6 +192,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [activeWaChooserId, setActiveWaChooserId] = useState<string | null>(null);
   const [cardWaTargets, setCardWaTargets] = useState<Record<string, string>>({});
   const [busyAnn, setBusyAnn] = useState(false);
+  const [annFormError, setAnnFormError] = useState('');
 
   const [showActForm, setShowActForm] = useState(false);
   const [editingActId, setEditingActId] = useState<string | null>(null);
@@ -215,6 +216,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [cntWa, setCntWa] = useState('');
   const [cntHours, setCntHours] = useState('24 Jam Siaga');
   const [busyCnt, setBusyCnt] = useState(false);
+  const [cntFormError, setCntFormError] = useState('');
 
   const [contactFilter, setContactFilter] = useState<'all' | ContactCategory>('all');
   const [heroImgError, setHeroImgError] = useState(false);
@@ -334,16 +336,22 @@ export const HomeView: React.FC<HomeViewProps> = ({
     setAnnPriority('penting');
     setAnnWa(true);
     setAnnWaTarget('');
+    setAnnFormError('');
     setShowAnnForm(false);
   };
 
   const handleAnnSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (annTitle.trim().length < 3 || annContent.trim().length < 5) {
+      setAnnFormError('Judul minimal 3 karakter dan isi pengumuman minimal 5 karakter.');
+      return;
+    }
+    setAnnFormError('');
     setBusyAnn(true);
     try {
       const payload = {
-        title: annTitle,
-        content: annContent,
+        title: annTitle.trim(),
+        content: annContent.trim(),
         priority: annPriority,
         dispatchWhatsApp: annWa,
       };
@@ -417,14 +425,29 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const handleActSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (
+      actTitle.trim().length < 3 ||
+      actDate.trim().length < 4 ||
+      actTime.trim().length < 2 ||
+      actLoc.trim().length < 2 ||
+      actDesc.trim().length < 5
+    ) {
+      setActImgError('Pastikan judul, tanggal, waktu, lokasi, dan deskripsi agenda terisi lengkap.');
+      return;
+    }
+    if (!isValidImageRef(actImageUrl)) {
+      setActImgError('URL foto kegiatan harus diawali http:// atau https:// (atau unggah file foto).');
+      return;
+    }
+    setActImgError('');
     setBusyAct(true);
     try {
       const payload = {
-        title: actTitle,
-        description: actDesc,
-        location: actLoc,
-        eventDate: actDate,
-        eventTime: actTime,
+        title: actTitle.trim(),
+        description: actDesc.trim(),
+        location: actLoc.trim(),
+        eventDate: actDate.trim(),
+        eventTime: actTime.trim(),
         category: actCat,
         imageUrl: actImageUrl.trim(),
       };
@@ -479,14 +502,26 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const handleSaveHeroAppearance = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (
+      editPortalName.trim().length < 2 ||
+      editHeroTitle.trim().length < 5 ||
+      editHeroSubtitle.trim().length < 5
+    ) {
+      setHeroEditorError('Nama portal, judul utama, dan subjudul tidak boleh kosong atau terlalu pendek.');
+      return;
+    }
+    if (!isValidImageRef(editHeroImageUrl) || !isValidImageRef(editLogoUrl)) {
+      setHeroEditorError('URL foto Hero / Logo harus diawali http:// atau https:// (atau unggah gambar langsung).');
+      return;
+    }
     setHeroEditorError('');
     setBusyHeroSave(true);
     try {
       const ok = await onSaveSiteSettings({
-        portalName: editPortalName,
+        portalName: editPortalName.trim(),
         portalTagline: siteSettings.portalTagline,
-        heroTitle: editHeroTitle,
-        heroSubtitle: editHeroSubtitle,
+        heroTitle: editHeroTitle.trim(),
+        heroSubtitle: editHeroSubtitle.trim(),
         heroImageUrl: editHeroImageUrl.trim(),
         heroImageCaption: editHeroCaption.trim(),
         logoUrl: editLogoUrl.trim(),
@@ -497,6 +532,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
         vaBca: siteSettings.vaBca || '',
         bankAccountName: siteSettings.bankAccountName,
         duesRates: siteSettings.duesRates,
+        duesPackageMeta: siteSettings.duesPackageMeta || {},
+        paymentChannelConfigs: siteSettings.paymentChannelConfigs || {},
       });
       if (ok) setShowHeroEditor(false);
     } finally {
@@ -512,6 +549,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     setCntPhone(c.phone);
     setCntWa(c.whatsapp || '');
     setCntHours(c.availableHours || '24 Jam Siaga');
+    setCntFormError('');
     setShowCntForm(true);
   };
 
@@ -523,20 +561,26 @@ export const HomeView: React.FC<HomeViewProps> = ({
     setCntPhone('');
     setCntWa('');
     setCntHours('24 Jam Siaga');
+    setCntFormError('');
     setShowCntForm(false);
   };
 
   const handleCntSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (cntName.trim().length < 2 || cntRole.trim().length < 2 || cntPhone.trim().length < 3) {
+      setCntFormError('Nama, jabatan, dan nomor telepon kontak harus diisi dengan benar.');
+      return;
+    }
+    setCntFormError('');
     setBusyCnt(true);
     try {
       const payload = {
-        name: cntName,
-        role: cntRole,
+        name: cntName.trim(),
+        role: cntRole.trim(),
         category: cntCat,
-        phone: cntPhone,
-        whatsapp: cntWa,
-        availableHours: cntHours,
+        phone: cntPhone.trim(),
+        whatsapp: cntWa.trim(),
+        availableHours: cntHours.trim(),
       };
       const ok = editingCntId
         ? await onUpdateContact(editingCntId, payload)
@@ -1052,6 +1096,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 placeholder="Isi pengumuman lengkap untuk seluruh warga RT 32..."
                 className="w-full px-3 py-2 text-sm rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100"
               />
+              {annFormError && <p className="text-xs text-red-600 dark:text-red-400">{annFormError}</p>}
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-3">
                     <select
@@ -1445,6 +1490,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <input
                   type="text"
                   required
+                  minLength={4}
+                  maxLength={40}
                   value={actDate}
                   onChange={(e) => setActDate(e.target.value)}
                   placeholder="Tanggal (Minggu, 21 Des)"
@@ -1453,6 +1500,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <input
                   type="text"
                   required
+                  minLength={2}
+                  maxLength={40}
                   value={actTime}
                   onChange={(e) => setActTime(e.target.value)}
                   placeholder="Waktu (07.00 WIB)"
@@ -1463,6 +1512,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <input
                   type="text"
                   required
+                  minLength={2}
+                  maxLength={120}
                   value={actLoc}
                   onChange={(e) => setActLoc(e.target.value)}
                   placeholder="Lokasi kegiatan..."
@@ -1483,6 +1534,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <textarea
                 rows={2}
                 required
+                minLength={5}
+                maxLength={1000}
                 value={actDesc}
                 onChange={(e) => setActDesc(e.target.value)}
                 placeholder="Deskripsi singkat kegiatan..."
@@ -1693,6 +1746,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <input
               type="text"
               required
+              minLength={2}
+              maxLength={80}
               value={cntName}
               onChange={(e) => setCntName(e.target.value)}
               placeholder="Nama kontak / instansi"
@@ -1701,6 +1756,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <input
               type="text"
               required
+              minLength={2}
+              maxLength={80}
               value={cntRole}
               onChange={(e) => setCntRole(e.target.value)}
               placeholder="Jabatan / peran"
@@ -1719,6 +1776,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <input
               type="tel"
               required
+              minLength={3}
+              maxLength={24}
               value={cntPhone}
               onChange={(e) => setCntPhone(e.target.value)}
               placeholder="No. Telepon"
@@ -1726,6 +1785,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             />
             <input
               type="tel"
+              maxLength={24}
               value={cntWa}
               onChange={(e) => setCntWa(e.target.value)}
               placeholder="No. WhatsApp (opsional)"
@@ -1734,6 +1794,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <div className="flex gap-2">
               <input
                 type="text"
+                maxLength={60}
                 value={cntHours}
                 onChange={(e) => setCntHours(e.target.value)}
                 placeholder="Jam siaga"
@@ -1747,6 +1808,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 {busyCnt ? 'Menyimpan...' : editingCntId ? 'Perbarui' : 'Simpan'}
               </button>
             </div>
+            {cntFormError && (
+              <p className="sm:col-span-3 text-xs text-red-600 dark:text-red-400">{cntFormError}</p>
+            )}
           </form>
         )}
 

@@ -117,6 +117,32 @@ import { GuestbookView } from './components/GuestbookView';
 import { HistoryBackupView } from './components/HistoryBackupView';
 import { ResidentsStaffView } from './components/ResidentsStaffView';
 
+const CLEARED_COLS_STORAGE_KEY = 'rt32_cleared_collections';
+
+function readLocalClearedCollections(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(CLEARED_COLS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const out: Record<string, boolean> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (v === true) out[k] = true;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalClearedCollections(map: Record<string, boolean>) {
+  try {
+    localStorage.setItem(CLEARED_COLS_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 const SIDEBAR_ITEMS: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'beranda', label: 'Beranda & Info', icon: Home },
   { id: 'keuangan', label: 'Iuran & Kas RT', icon: Wallet },
@@ -171,23 +197,31 @@ export default function App() {
   const [staffInvites, setStaffInvites] = useState<StaffInvite[]>([]);
   const [staffMembers, setStaffMembers] = useState<StaffMarker[]>([]);
 
-  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
-  const [activities, setActivities] = useState<ActivityEvent[]>([]);
-  const [contacts, setContacts] = useState<EmergencyContact[]>([]);
-  const [transactions, setTransactions] = useState<CashTransaction[]>([]);
+  const [rawAnnouncements, setRawAnnouncements] = useState<Announcement[]>([]);
+  const [rawAnnouncementsLoaded, setRawAnnouncementsLoaded] = useState(false);
+  const [rawActivities, setRawActivities] = useState<ActivityEvent[]>([]);
+  const [rawActivitiesLoaded, setRawActivitiesLoaded] = useState(false);
+  const [rawContacts, setRawContacts] = useState<EmergencyContact[]>([]);
+  const [rawContactsLoaded, setRawContactsLoaded] = useState(false);
+  const [rawTransactions, setRawTransactions] = useState<CashTransaction[]>([]);
+  const [rawTransactionsLoaded, setRawTransactionsLoaded] = useState(false);
   const [duesPayments, setDuesPayments] = useState<DuesPayment[]>([]);
   const [complaints, setComplaints] = useState<Complaint[]>([]);
   const [panicAlerts, setPanicAlerts] = useState<PanicAlert[]>([]);
-  const [forumPosts, setForumPosts] = useState<ForumPost[]>([]);
+  const [rawForumPosts, setRawForumPosts] = useState<ForumPost[]>([]);
+  const [rawForumLoaded, setRawForumLoaded] = useState(false);
   const [expandedPostId, setExpandedPostId] = useState<string | null>(null);
   const [repliesByPost, setRepliesByPost] = useState<Record<string, ForumReply[]>>({});
-  const [polls, setPolls] = useState<Poll[]>([]);
+  const [rawPolls, setRawPolls] = useState<Poll[]>([]);
+  const [rawPollsLoaded, setRawPollsLoaded] = useState(false);
   const [userVotes, setUserVotes] = useState<Record<string, string>>({});
   const [guestbookEntries, setGuestbookEntries] = useState<GuestbookEntry[]>([]);
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
   const [cloudBackups, setCloudBackups] = useState<CloudBackup[]>([]);
   const [hasFirestorePublicData, setHasFirestorePublicData] = useState(false);
-  const [clearedCollections, setClearedCollections] = useState<Record<string, boolean>>({});
+  const [clearedCollections, setClearedCollections] = useState<Record<string, boolean>>(() =>
+    readLocalClearedCollections(),
+  );
   const [residentsLoaded, setResidentsLoaded] = useState(false);
   const [popStatsLoaded, setPopStatsLoaded] = useState(false);
 
@@ -199,6 +233,44 @@ export default function App() {
   const hasReconciledPopStatsRef = useRef(false);
   const autoActivatedKeyRef = useRef('');
   const promptedInviteKeyRef = useRef('');
+  const clearedCollectionsRef = useRef(clearedCollections);
+  clearedCollectionsRef.current = clearedCollections;
+
+  const announcements = useMemo(() => {
+    if (rawAnnouncements.length > 0) return rawAnnouncements;
+    if (!rawAnnouncementsLoaded || !popStatsLoaded || clearedCollections.announcements) return [];
+    return INITIAL_ANNOUNCEMENTS as Announcement[];
+  }, [rawAnnouncements, rawAnnouncementsLoaded, popStatsLoaded, clearedCollections.announcements]);
+
+  const activities = useMemo(() => {
+    if (rawActivities.length > 0) return rawActivities;
+    if (!rawActivitiesLoaded || !popStatsLoaded || clearedCollections.activities) return [];
+    return INITIAL_ACTIVITIES as ActivityEvent[];
+  }, [rawActivities, rawActivitiesLoaded, popStatsLoaded, clearedCollections.activities]);
+
+  const contacts = useMemo(() => {
+    if (rawContacts.length > 0) return rawContacts;
+    if (!rawContactsLoaded || !popStatsLoaded || clearedCollections.emergency_contacts) return [];
+    return INITIAL_CONTACTS as EmergencyContact[];
+  }, [rawContacts, rawContactsLoaded, popStatsLoaded, clearedCollections.emergency_contacts]);
+
+  const transactions = useMemo(() => {
+    if (rawTransactions.length > 0) return rawTransactions;
+    if (!rawTransactionsLoaded || !popStatsLoaded || clearedCollections.cash_transactions) return [];
+    return INITIAL_CASH as CashTransaction[];
+  }, [rawTransactions, rawTransactionsLoaded, popStatsLoaded, clearedCollections.cash_transactions]);
+
+  const forumPosts = useMemo(() => {
+    if (rawForumPosts.length > 0) return rawForumPosts;
+    if (!rawForumLoaded || !popStatsLoaded || clearedCollections.forum_posts) return [];
+    return INITIAL_FORUM as ForumPost[];
+  }, [rawForumPosts, rawForumLoaded, popStatsLoaded, clearedCollections.forum_posts]);
+
+  const polls = useMemo(() => {
+    if (rawPolls.length > 0) return rawPolls;
+    if (!rawPollsLoaded || !popStatsLoaded || clearedCollections.polls) return [];
+    return INITIAL_POLLS as Poll[];
+  }, [rawPolls, rawPollsLoaded, popStatsLoaded, clearedCollections.polls]);
 
   const pushToast = useCallback(
     (title: string, message: string, variant: ToastNotice['variant'] = 'info') => {
@@ -207,6 +279,17 @@ export default function App() {
       setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== id));
       }, 5000);
+    },
+    [],
+  );
+
+  const handleListenerError = useCallback(
+    (err: unknown, op: OperationType, path: string | null) => {
+      try {
+        handleFirestoreError(err, op, path);
+      } catch {
+        // Structured JSON error already logged by handleFirestoreError without crashing async listeners
+      }
     },
     [],
   );
@@ -395,14 +478,12 @@ export default function App() {
         }
         initialAnnouncementSnapRef.current = false;
         if (list.length > 0) setHasFirestorePublicData(true);
-        setAnnouncements(
-          list.length || clearedCollections.announcements
-            ? list
-            : (INITIAL_ANNOUNCEMENTS as Announcement[]),
-        );
+        setRawAnnouncements(list);
+        setRawAnnouncementsLoaded(true);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'announcements');
+        handleListenerError(error, OperationType.LIST, 'announcements');
+        setRawAnnouncementsLoaded(true);
       },
     );
 
@@ -413,12 +494,12 @@ export default function App() {
           .map((d) => ({ id: d.id, ...d.data() } as ActivityEvent))
           .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime());
         if (list.length > 0) setHasFirestorePublicData(true);
-        setActivities(
-          list.length || clearedCollections.activities ? list : (INITIAL_ACTIVITIES as ActivityEvent[]),
-        );
+        setRawActivities(list);
+        setRawActivitiesLoaded(true);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'activities');
+        handleListenerError(error, OperationType.LIST, 'activities');
+        setRawActivitiesLoaded(true);
       },
     );
 
@@ -427,14 +508,12 @@ export default function App() {
       (snap) => {
         const list = snap.docs.map((d) => ({ id: d.id, ...d.data() } as EmergencyContact));
         if (list.length > 0) setHasFirestorePublicData(true);
-        setContacts(
-          list.length || clearedCollections.emergency_contacts
-            ? list
-            : (INITIAL_CONTACTS as EmergencyContact[]),
-        );
+        setRawContacts(list);
+        setRawContactsLoaded(true);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'emergency_contacts');
+        handleListenerError(error, OperationType.LIST, 'emergency_contacts');
+        setRawContactsLoaded(true);
       },
     );
 
@@ -445,14 +524,12 @@ export default function App() {
           .map((d) => ({ id: d.id, ...d.data() } as CashTransaction))
           .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime());
         if (list.length > 0) setHasFirestorePublicData(true);
-        setTransactions(
-          list.length || clearedCollections.cash_transactions
-            ? list
-            : (INITIAL_CASH as CashTransaction[]),
-        );
+        setRawTransactions(list);
+        setRawTransactionsLoaded(true);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'cash_transactions');
+        handleListenerError(error, OperationType.LIST, 'cash_transactions');
+        setRawTransactionsLoaded(true);
       },
     );
 
@@ -463,12 +540,12 @@ export default function App() {
           .map((d) => ({ id: d.id, ...d.data() } as ForumPost))
           .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime());
         if (list.length > 0) setHasFirestorePublicData(true);
-        setForumPosts(
-          list.length || clearedCollections.forum_posts ? list : (INITIAL_FORUM as ForumPost[]),
-        );
+        setRawForumPosts(list);
+        setRawForumLoaded(true);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'forum_posts');
+        handleListenerError(error, OperationType.LIST, 'forum_posts');
+        setRawForumLoaded(true);
       },
     );
 
@@ -479,10 +556,12 @@ export default function App() {
           .map((d) => ({ id: d.id, ...d.data() } as Poll))
           .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime());
         if (list.length > 0) setHasFirestorePublicData(true);
-        setPolls(list.length || clearedCollections.polls ? list : (INITIAL_POLLS as Poll[]));
+        setRawPolls(list);
+        setRawPollsLoaded(true);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'polls');
+        handleListenerError(error, OperationType.LIST, 'polls');
+        setRawPollsLoaded(true);
       },
     );
 
@@ -491,14 +570,30 @@ export default function App() {
       (snap) => {
         const summaryDoc = snap.docs.find((d) => d.id === 'rt32_summary') || snap.docs[0];
         if (summaryDoc) {
-          setPopulationStats(summaryDoc.data() as PopulationStats);
+          const summaryData = summaryDoc.data() as PopulationStats;
+          setPopulationStats(summaryData);
+          if (summaryData.clearedCollections && typeof summaryData.clearedCollections === 'object') {
+            setClearedCollections((prev) => {
+              const merged: Record<string, boolean> = { ...prev };
+              let changed = false;
+              for (const [k, v] of Object.entries(summaryData.clearedCollections || {})) {
+                if (v === true && !merged[k]) {
+                  merged[k] = true;
+                  changed = true;
+                }
+              }
+              if (changed) writeLocalClearedCollections(merged);
+              return changed ? merged : prev;
+            });
+          }
         } else {
           setPopulationStats(DEFAULT_POPULATION_STATS);
         }
         setPopStatsLoaded(true);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'population_stats');
+        handleListenerError(error, OperationType.LIST, 'population_stats');
+        setPopStatsLoaded(true);
       },
     );
 
@@ -513,7 +608,7 @@ export default function App() {
         }
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'site_settings');
+        handleListenerError(error, OperationType.LIST, 'site_settings');
       },
     );
 
@@ -527,7 +622,7 @@ export default function App() {
       unsubPopStats();
       unsubSiteSettings();
     };
-  }, [authReady, pushToast, triggerBrowserPush, clearedCollections]);
+  }, [authReady, pushToast, triggerBrowserPush, handleListenerError]);
 
   // Real-time listener for expanded forum post replies
   useEffect(() => {
@@ -541,11 +636,11 @@ export default function App() {
         setRepliesByPost((prev) => ({ ...prev, [expandedPostId]: list }));
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, `forum_posts/${expandedPostId}/replies`);
+        handleListenerError(error, OperationType.LIST, `forum_posts/${expandedPostId}/replies`);
       },
     );
     return unsubReplies;
-  }, [authReady, expandedPostId]);
+  }, [authReady, expandedPostId, handleListenerError]);
 
   // 100% Real-Time AUTHENTICATED listeners
   useEffect(() => {
@@ -572,7 +667,7 @@ export default function App() {
             .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime()),
         );
       },
-      (error) => handleFirestoreError(error, OperationType.LIST, 'dues_payments'),
+      (error) => handleListenerError(error, OperationType.LIST, 'dues_payments'),
     );
 
     // Complaints live merge (admin sees all; citizen merges public + own)
@@ -595,7 +690,7 @@ export default function App() {
         publicComplaintsMap = new Map(snap.docs.map((d) => [d.id, { id: d.id, ...d.data() } as Complaint]));
         flushComplaints();
       },
-      (error) => handleFirestoreError(error, OperationType.LIST, 'complaints'),
+      (error) => handleListenerError(error, OperationType.LIST, 'complaints'),
     );
 
     let unsubCompMine = () => {};
@@ -606,7 +701,7 @@ export default function App() {
           mineComplaintsMap = new Map(snap.docs.map((d) => [d.id, { id: d.id, ...d.data() } as Complaint]));
           flushComplaints();
         },
-        (error) => handleFirestoreError(error, OperationType.LIST, 'complaints'),
+        (error) => handleListenerError(error, OperationType.LIST, 'complaints'),
       );
     }
 
@@ -622,7 +717,7 @@ export default function App() {
             .sort((a, b) => toDateObj(b.checkInAt).getTime() - toDateObj(a.checkInAt).getTime()),
         );
       },
-      (error) => handleFirestoreError(error, OperationType.LIST, 'guestbook_entries'),
+      (error) => handleListenerError(error, OperationType.LIST, 'guestbook_entries'),
     );
 
     const logQ = isAdmin
@@ -636,7 +731,7 @@ export default function App() {
           .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime());
         setActivityLogs(list.length ? list : (INITIAL_LOGS as ActivityLog[]));
       },
-      (error) => handleFirestoreError(error, OperationType.LIST, 'activity_logs'),
+      (error) => handleListenerError(error, OperationType.LIST, 'activity_logs'),
     );
 
     const bkpQ = isAdmin
@@ -651,7 +746,7 @@ export default function App() {
             .sort((a, b) => toDateObj(b.createdAt).getTime() - toDateObj(a.createdAt).getTime()),
         );
       },
-      (error) => handleFirestoreError(error, OperationType.LIST, 'cloud_backups'),
+      (error) => handleListenerError(error, OperationType.LIST, 'cloud_backups'),
     );
 
     initialPanicSnapRef.current = true;
@@ -686,7 +781,7 @@ export default function App() {
         initialPanicSnapRef.current = false;
         setPanicAlerts(list);
       },
-      (error) => handleFirestoreError(error, OperationType.LIST, 'panic_alerts'),
+      (error) => handleListenerError(error, OperationType.LIST, 'panic_alerts'),
     );
 
     return () => {
@@ -698,7 +793,7 @@ export default function App() {
       unsubBackups();
       unsubPanic();
     };
-  }, [authReady, user, isAdmin, pushToast, triggerBrowserPush]);
+  }, [authReady, user, isAdmin, pushToast, triggerBrowserPush, handleListenerError]);
 
   // 100% Real-Time STAFF / ADMIN listeners (Residents, Staff Invites, Staff Members)
   useEffect(() => {
@@ -720,7 +815,10 @@ export default function App() {
         setResidents(list);
         setResidentsLoaded(true);
       },
-      (error) => handleFirestoreError(error, OperationType.LIST, 'residents'),
+      (error) => {
+        handleListenerError(error, OperationType.LIST, 'residents');
+        setResidentsLoaded(true);
+      },
     );
 
     const unsubInvites = onSnapshot(
@@ -728,7 +826,7 @@ export default function App() {
       (snap) => {
         setStaffInvites(snap.docs.map((d) => ({ id: d.id, ...d.data() } as StaffInvite)));
       },
-      (error) => handleFirestoreError(error, OperationType.LIST, 'staff_invites'),
+      (error) => handleListenerError(error, OperationType.LIST, 'staff_invites'),
     );
 
     const unsubAdmins = onSnapshot(
@@ -736,7 +834,7 @@ export default function App() {
       (snap) => {
         setStaffMembers(snap.docs.map((d) => d.data() as StaffMarker));
       },
-      (error) => handleFirestoreError(error, OperationType.LIST, 'admins'),
+      (error) => handleListenerError(error, OperationType.LIST, 'admins'),
     );
 
     return () => {
@@ -744,7 +842,7 @@ export default function App() {
       unsubInvites();
       unsubAdmins();
     };
-  }, [authReady, user, isAdmin]);
+  }, [authReady, user, isAdmin, handleListenerError]);
 
   useEffect(() => {
     if (!authReady || !user || polls.length === 0) {
@@ -754,7 +852,7 @@ export default function App() {
     let cancelled = false;
     Promise.all(
       polls
-        .filter((p) => !p.id.startsWith('poll_cctv_blok') || hasFirestorePublicData)
+        .filter((p) => rawPolls.some((rp) => rp.id === p.id))
         .map(async (poll) => {
           try {
             const vSnap = await getDoc(doc(db, 'polls', poll.id, 'votes', user.uid));
@@ -774,7 +872,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [authReady, user, polls, hasFirestorePublicData]);
+  }, [authReady, user, polls, rawPolls]);
 
   const recordActivityLog = useCallback(
     async (module: ActivityModule, action: string, detail?: string) => {
@@ -1162,6 +1260,47 @@ export default function App() {
     }
   };
 
+  const markCollectionCleared = useCallback(
+    async (colKey: string) => {
+      const nextMap: Record<string, boolean> = {
+        ...clearedCollectionsRef.current,
+        [colKey]: true,
+      };
+      clearedCollectionsRef.current = nextMap;
+      setClearedCollections(nextMap);
+      writeLocalClearedCollections(nextMap);
+
+      if (!user || !isAdmin) return;
+      try {
+        const statsRef = doc(db, 'population_stats', 'rt32_summary');
+        const statsSnap = await getDoc(statsRef);
+        const actor = clampText(profile?.displayName || user.displayName || 'Pengurus RT 32', 80);
+        if (statsSnap.exists()) {
+          const existingStats = statsSnap.data() as PopulationStats;
+          const mergedCleared = {
+            ...(existingStats.clearedCollections || {}),
+            ...nextMap,
+          };
+          await updateDoc(statsRef, {
+            clearedCollections: mergedCleared,
+            updatedByName: actor,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(statsRef, {
+            ...DEFAULT_POPULATION_STATS,
+            clearedCollections: nextMap,
+            updatedByName: actor,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } catch (err) {
+        console.warn('Gagal menyinkronkan flag hapus permanen ke Firestore:', err);
+      }
+    },
+    [user, isAdmin, profile?.displayName],
+  );
+
   const handleSeedInitialData = async () => {
     if (!user || !isAdmin) return;
     try {
@@ -1233,21 +1372,39 @@ export default function App() {
             updatedAt: serverTimestamp(),
           }),
         ),
-        checkAndQueue('population_stats', 'rt32_summary', {
-          visibility: 'rt32_public',
-          totalActiveResidents: residents.filter((r) => r.status === 'aktif').reduce((s, r) => s + (Number(r.familyMembersCount) || 0), 0),
-          totalHouseholds: residents.filter((r) => r.status === 'aktif').length,
-          totalAdded:
-            residents.filter((r) => r.status === 'aktif').reduce((s, r) => s + (Number(r.familyMembersCount) || 0), 0) +
-            residents.reduce((s, r) => s + (r.status !== 'aktif' ? Number(r.familyMembersCount) || 0 : 0) + (Number(r.removedMembers) || 0), 0),
-          totalRemoved: residents.reduce(
+        (async () => {
+          const statsRef = doc(db, 'population_stats', 'rt32_summary');
+          const snap = await getDoc(statsRef);
+          const derivedActive = residents.filter((r) => r.status === 'aktif').reduce((s, r) => s + (Number(r.familyMembersCount) || 0), 0);
+          const derivedRemoved = residents.reduce(
             (s, r) => s + (r.status !== 'aktif' ? Number(r.familyMembersCount) || 0 : 0) + (Number(r.removedMembers) || 0),
             0,
-          ),
-          lastActionNote: residents.length ? 'Tersinkron dengan Buku Induk' : 'Belum ada data kependudukan tercatat',
-          updatedByName: clampText(profile?.displayName || 'Pengurus RT 32', 80),
-          updatedAt: serverTimestamp(),
-        }),
+          );
+          if (!snap.exists()) {
+            batch.set(statsRef, {
+              visibility: 'rt32_public',
+              totalActiveResidents: derivedActive,
+              totalHouseholds: residents.filter((r) => r.status === 'aktif').length,
+              totalAdded: derivedActive + derivedRemoved,
+              totalRemoved: derivedRemoved,
+              lastActionNote: residents.length ? 'Tersinkron dengan Buku Induk' : 'Belum ada data kependudukan tercatat',
+              clearedCollections: {},
+              updatedByName: clampText(profile?.displayName || 'Pengurus RT 32', 80),
+              updatedAt: serverTimestamp(),
+            });
+            pendingWrites += 1;
+          } else {
+            const existingCleared = (snap.data() as PopulationStats).clearedCollections || {};
+            if (Object.keys(existingCleared).length > 0) {
+              batch.update(statsRef, {
+                clearedCollections: {},
+                updatedByName: clampText(profile?.displayName || 'Pengurus RT 32', 80),
+                updatedAt: serverTimestamp(),
+              });
+              pendingWrites += 1;
+            }
+          }
+        })(),
         ...(isSuperAdmin
           ? [
               checkAndQueue('site_settings', 'rt32_config', {
@@ -1263,6 +1420,9 @@ export default function App() {
         await batch.commit();
         await recordActivityLog('pengumuman', 'Inisialisasi data awal portal RT 32', 'Data komunitas siap digunakan.');
       }
+      clearedCollectionsRef.current = {};
+      setClearedCollections({});
+      writeLocalClearedCollections({});
       pushToast('Data RT 32 Siap', 'Data awal lingkungan telah tersinkron dengan Firestore.', 'success');
     } catch (err) {
       reportFirestoreFailure(err, OperationType.WRITE, 'seed_initial_data', 'Gagal Inisialisasi Data');
@@ -1406,7 +1566,7 @@ export default function App() {
       const snap = await getDoc(ref);
       if (snap.exists()) {
         if (announcements.length <= 1) {
-          setClearedCollections((prev) => ({ ...prev, announcements: true }));
+          void markCollectionCleared('announcements');
         }
         await deleteDoc(ref);
       } else {
@@ -1424,7 +1584,7 @@ export default function App() {
           id,
         );
         if (announcements.length <= 1) {
-          setClearedCollections((prev) => ({ ...prev, announcements: true }));
+          void markCollectionCleared('announcements');
         }
       }
       await recordActivityLog('pengumuman', 'Menghapus pengumuman RT 32');
@@ -1543,7 +1703,7 @@ export default function App() {
       const snap = await getDoc(ref);
       if (snap.exists()) {
         if (activities.length <= 1) {
-          setClearedCollections((prev) => ({ ...prev, activities: true }));
+          void markCollectionCleared('activities');
         }
         await deleteDoc(ref);
       } else {
@@ -1562,7 +1722,7 @@ export default function App() {
           id,
         );
         if (activities.length <= 1) {
-          setClearedCollections((prev) => ({ ...prev, activities: true }));
+          void markCollectionCleared('activities');
         }
       }
       await recordActivityLog('pengumuman', 'Menghapus agenda kegiatan warga');
@@ -1663,7 +1823,7 @@ export default function App() {
       const snap = await getDoc(ref);
       if (snap.exists()) {
         if (contacts.length <= 1) {
-          setClearedCollections((prev) => ({ ...prev, emergency_contacts: true }));
+          void markCollectionCleared('emergency_contacts');
         }
         await deleteDoc(ref);
       } else {
@@ -1679,7 +1839,7 @@ export default function App() {
           id,
         );
         if (contacts.length <= 1) {
-          setClearedCollections((prev) => ({ ...prev, emergency_contacts: true }));
+          void markCollectionCleared('emergency_contacts');
         }
       }
       pushToast('Kontak Dihapus', 'Kontak darurat telah dihapus.', 'info');
@@ -2036,7 +2196,7 @@ export default function App() {
       const snap = await getDoc(ref);
       if (snap.exists()) {
         if (transactions.length <= 1) {
-          setClearedCollections((prev) => ({ ...prev, cash_transactions: true }));
+          void markCollectionCleared('cash_transactions');
         }
         await deleteDoc(ref);
       } else {
@@ -2054,7 +2214,7 @@ export default function App() {
           id,
         );
         if (transactions.length <= 1) {
-          setClearedCollections((prev) => ({ ...prev, cash_transactions: true }));
+          void markCollectionCleared('cash_transactions');
         }
       }
       await recordActivityLog('kas', 'Menghapus transaksi kas RT');
@@ -2346,7 +2506,7 @@ export default function App() {
       const snap = await getDoc(ref);
       if (snap.exists()) {
         if (forumPosts.length <= 1) {
-          setClearedCollections((prev) => ({ ...prev, forum_posts: true }));
+          await markCollectionCleared('forum_posts');
         }
         await deleteDoc(ref);
       } else {
@@ -2366,7 +2526,7 @@ export default function App() {
           postId,
         );
         if (forumPosts.length <= 1) {
-          setClearedCollections((prev) => ({ ...prev, forum_posts: true }));
+          await markCollectionCleared('forum_posts');
         }
       }
       if (expandedPostId === postId) setExpandedPostId(null);
@@ -2607,7 +2767,7 @@ export default function App() {
       const snap = await getDoc(ref);
       if (snap.exists()) {
         if (polls.length <= 1) {
-          setClearedCollections((prev) => ({ ...prev, polls: true }));
+          await markCollectionCleared('polls');
         }
         await deleteDoc(ref);
       } else {
@@ -2627,7 +2787,7 @@ export default function App() {
           pollId,
         );
         if (polls.length <= 1) {
-          setClearedCollections((prev) => ({ ...prev, polls: true }));
+          await markCollectionCleared('polls');
         }
       }
       await recordActivityLog('voting', 'Menghapus voting warga');
@@ -2639,8 +2799,10 @@ export default function App() {
 
   const handlePromotePostToPoll = async (post: ForumPost) => {
     if (!user || !isAdmin) return;
+    const cleanTitle = post.title.trim();
+    const question = cleanTitle.length >= 5 ? cleanTitle : `Usulan Warga: ${cleanTitle}`;
     await handleCreatePoll({
-      question: post.title,
+      question,
       description: `Diangkat dari usulan ${post.authorName}: ${post.content.slice(0, 200)}`,
       options: ['Setuju Dilaksanakan', 'Perlu Penyempurnaan', 'Tidak Setuju'],
       deadline: 'Akhir Bulan Ini',
@@ -2793,6 +2955,7 @@ export default function App() {
         purpose: clampText(data.purpose, 200),
         vehiclePlate: clampText(data.vehiclePlate, 20),
         status: data.status,
+        ...(data.status === 'selesai' ? { checkOutAt: serverTimestamp() } : {}),
         updatedAt: serverTimestamp(),
       });
       await recordActivityLog('buku_tamu', `Mengedit catatan tamu: ${data.visitorName}`);
@@ -2862,10 +3025,15 @@ export default function App() {
       residents.length === 0
         ? 'Sinkronisasi otomatis: Buku Induk kosong (0 jiwa)'
         : `Sinkronisasi otomatis dengan ${residents.length} catatan Buku Induk`;
+    const persistedCleared = {
+      ...(populationStats.clearedCollections || {}),
+      ...clearedCollectionsRef.current,
+    };
     void setDoc(doc(db, 'population_stats', 'rt32_summary'), {
       visibility: 'rt32_public',
       ...derived,
       lastActionNote: clampText(note, 200),
+      ...(Object.keys(persistedCleared).length > 0 ? { clearedCollections: persistedCleared } : {}),
       updatedByName: clampText(profile?.displayName || user.displayName || 'Pengurus RT 32', 80),
       updatedAt: serverTimestamp(),
     }).catch(() => {
@@ -2890,11 +3058,16 @@ export default function App() {
       residents.length === 0
         ? 'Sinkronisasi manual: Buku Induk kosong'
         : `Sinkronisasi manual: ${derived.totalActiveResidents} jiwa aktif (${derived.totalHouseholds} KK)`;
+    const persistedCleared = {
+      ...(populationStats.clearedCollections || {}),
+      ...clearedCollectionsRef.current,
+    };
     try {
       await setDoc(doc(db, 'population_stats', 'rt32_summary'), {
         visibility: 'rt32_public',
         ...derived,
         lastActionNote: clampText(note, 200),
+        ...(Object.keys(persistedCleared).length > 0 ? { clearedCollections: persistedCleared } : {}),
         updatedByName: clampText(profile?.displayName || user.displayName || 'Pengurus RT 32', 80),
         updatedAt: serverTimestamp(),
       });
@@ -2911,10 +3084,15 @@ export default function App() {
     note: string,
   ) => {
     const derived = derivePopulationTotals(nextResidents);
+    const persistedCleared = {
+      ...(populationStats.clearedCollections || {}),
+      ...clearedCollectionsRef.current,
+    };
     batch.set(doc(db, 'population_stats', 'rt32_summary'), {
       visibility: 'rt32_public',
       ...derived,
       lastActionNote: clampText(note, 200),
+      ...(Object.keys(persistedCleared).length > 0 ? { clearedCollections: persistedCleared } : {}),
       updatedByName: clampText(profile?.displayName || user?.displayName || 'Pengurus RT 32', 80),
       updatedAt: serverTimestamp(),
     });

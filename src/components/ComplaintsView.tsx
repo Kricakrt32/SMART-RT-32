@@ -89,6 +89,7 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
   const [activeRepairId, setActiveRepairId] = useState<string | null>(null);
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
   const [busyPanicId, setBusyPanicId] = useState<string | null>(null);
+  const [repairErrors, setRepairErrors] = useState<Record<string, string>>({});
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
@@ -97,6 +98,7 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
   const [editCat, setEditCat] = useState<ComplaintCategory>('infrastruktur');
   const [editStatus, setEditStatus] = useState<ComplaintStatus>('baru');
   const [editPublic, setEditPublic] = useState(true);
+  const [editError, setEditError] = useState('');
 
   const filtered = complaints.filter(
     (c) => statusFilter === 'all' || c.status === statusFilter,
@@ -140,18 +142,24 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
     setEditCat(c.category);
     setEditStatus(c.status);
     setEditPublic(c.isPublic);
+    setEditError('');
   };
 
   const handleSaveEdit = async (e: React.FormEvent, item: Complaint) => {
     e.preventDefault();
     if (busyActionId) return;
+    if (editTitle.trim().length < 3 || editLoc.trim().length < 2 || editDesc.trim().length < 5) {
+      setEditError('Judul (min. 3 karakter), lokasi (min. 2), dan deskripsi (min. 5) tidak boleh kosong.');
+      return;
+    }
+    setEditError('');
     setBusyActionId(item.id);
     try {
       const ok = await onEditComplaint(item.id, {
-        title: editTitle,
-        description: editDesc,
+        title: editTitle.trim(),
+        description: editDesc.trim(),
         category: editCat,
-        location: editLoc,
+        location: editLoc.trim(),
         status: editStatus,
         isPublic: editPublic,
         adminResponse: responseDrafts[item.id] ?? item.adminResponse ?? '',
@@ -395,9 +403,18 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => onDeleteComplaint(item.id)}
+                            disabled={busyActionId === item.id}
+                            onClick={async () => {
+                              if (busyActionId) return;
+                              setBusyActionId(item.id);
+                              try {
+                                await onDeleteComplaint(item.id);
+                              } finally {
+                                setBusyActionId(null);
+                              }
+                            }}
                             title="Hapus Pengaduan"
-                            className="p-1 rounded text-slate-400 hover:text-red-600 dark:hover:text-red-400"
+                            className="p-1 rounded text-slate-400 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-50"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -435,6 +452,8 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
                         <input
                           type="text"
                           required
+                          minLength={2}
+                          maxLength={120}
                           value={editLoc}
                           onChange={(e) => setEditLoc(e.target.value)}
                           className="px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
@@ -452,10 +471,13 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
                       <textarea
                         rows={2}
                         required
+                        minLength={5}
+                        maxLength={1500}
                         value={editDesc}
                         onChange={(e) => setEditDesc(e.target.value)}
                         className="w-full px-3 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
                       />
+                      {editError && <p className="text-xs text-red-600 dark:text-red-400">{editError}</p>}
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
                           <input
@@ -612,23 +634,33 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
                       </div>
 
                       {activeRepairId === item.id && (
-                        <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
-                          <input
-                            type="number"
-                            min={1000}
-                            value={repairAmounts[item.id] || ''}
-                            onChange={(e) =>
-                              setRepairAmounts((prev) => ({ ...prev, [item.id]: e.target.value }))
-                            }
-                            placeholder="Nominal biaya perbaikan (Rp)"
-                            className="flex-1 min-w-0 h-9 px-3 text-xs font-mono-num rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
-                          />
-                          <button
-                            type="button"
-                            disabled={busyActionId === item.id}
-                            onClick={async () => {
-                              const amt = Number(repairAmounts[item.id]);
-                              if (amt > 0) {
+                        <div className="space-y-1.5 pt-1">
+                          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                            <input
+                              type="number"
+                              min={1000}
+                              max={500000000}
+                              value={repairAmounts[item.id] || ''}
+                              onChange={(e) => {
+                                setRepairAmounts((prev) => ({ ...prev, [item.id]: e.target.value }));
+                                setRepairErrors((prev) => ({ ...prev, [item.id]: '' }));
+                              }}
+                              placeholder="Nominal biaya perbaikan (Rp)"
+                              className="flex-1 min-w-0 h-9 px-3 text-xs font-mono-num rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                            />
+                            <button
+                              type="button"
+                              disabled={busyActionId === item.id}
+                              onClick={async () => {
+                                const amt = Number(repairAmounts[item.id]);
+                                if (!Number.isFinite(amt) || amt < 1000 || amt > 500_000_000) {
+                                  setRepairErrors((prev) => ({
+                                    ...prev,
+                                    [item.id]: 'Nominal biaya harus antara Rp 1.000 hingga Rp 500.000.000.',
+                                  }));
+                                  return;
+                                }
+                                setRepairErrors((prev) => ({ ...prev, [item.id]: '' }));
                                 setBusyActionId(item.id);
                                 try {
                                   await onRecordRepairExpense(item, amt);
@@ -637,12 +669,15 @@ export const ComplaintsView: React.FC<ComplaintsViewProps> = ({
                                 } finally {
                                   setBusyActionId(null);
                                 }
-                              }
-                            }}
-                            className="inline-flex items-center justify-center h-9 px-3 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] disabled:opacity-60 whitespace-nowrap shrink-0 leading-none"
-                          >
-                            {busyActionId === item.id ? 'Mencatat...' : 'Catat Pengeluaran'}
-                          </button>
+                              }}
+                              className="inline-flex items-center justify-center h-9 px-3 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] disabled:opacity-60 whitespace-nowrap shrink-0 leading-none"
+                            >
+                              {busyActionId === item.id ? 'Mencatat...' : 'Catat Pengeluaran'}
+                            </button>
+                          </div>
+                          {repairErrors[item.id] && (
+                            <p className="text-xs text-red-600 dark:text-red-400">{repairErrors[item.id]}</p>
+                          )}
                         </div>
                       )}
                     </div>

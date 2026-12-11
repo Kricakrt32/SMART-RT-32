@@ -98,6 +98,7 @@
         "totalAdded": { "type": "number" },
         "totalRemoved": { "type": "number" },
         "lastActionNote": { "type": "string", "maxLength": 200 },
+        "clearedCollections": { "type": "object", "description": "Persisted flags for collections whose starter items were intentionally deleted by admins." },
         "updatedByName": { "type": "string", "minLength": 1, "maxLength": 80 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

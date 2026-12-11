@@ -31,7 +31,7 @@ import type {
   StaffPosition,
 } from '../types';
 import { STAFF_POSITION_OPTIONS } from '../data/seedData';
-import { formatDateTimeID } from '../utils/format';
+import { formatDateTimeID, isValidImageRef } from '../utils/format';
 import { exportResidentsExcel, exportResidentsPDF } from '../utils/exportReports';
 import { compressImageFile } from '../utils/imageUpload';
 import heroCommunityImg from '../assets/images/hero_rt32_community_1796786241082.jpg';
@@ -149,6 +149,7 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
   const [staffAccessCode, setStaffAccessCode] = useState('');
   const [staffActive, setStaffActive] = useState(true);
   const [busyStaff, setBusyStaff] = useState(false);
+  const [busyStaffActionId, setBusyStaffActionId] = useState<string | null>(null);
   const [inviteCodeInput, setInviteCodeInput] = useState('');
   const [activatingInvite, setActivatingInvite] = useState(false);
   const [inviteError, setInviteError] = useState('');
@@ -359,6 +360,10 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
 
   const handleSettingsSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isValidImageRef(heroImageUrl) || !isValidImageRef(logoUrl)) {
+      setPhotoError('URL foto Hero / Logo harus diawali http:// atau https:// (atau unggah gambar langsung).');
+      return;
+    }
     setPhotoError('');
     setBusySettings(true);
     try {
@@ -376,25 +381,26 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
         },
       };
       await onSaveSiteSettings({
-        portalName,
-        portalTagline,
-        heroTitle,
-        heroSubtitle,
+        portalName: portalName.trim(),
+        portalTagline: portalTagline.trim(),
+        heroTitle: heroTitle.trim(),
+        heroSubtitle: heroSubtitle.trim(),
         heroImageUrl: heroImageUrl.trim(),
         heroImageCaption: heroImageCaption.trim(),
         logoUrl: logoUrl.trim(),
-        rtWhatsapp,
+        rtWhatsapp: rtWhatsapp.trim(),
         bankAccountName: cleanAccHolder,
         qrisNmid: siteSettings.qrisNmid || '',
         qrisImageUrl: siteSettings.qrisImageUrl || '',
         vaBri: siteSettings.vaBri || '',
         vaBca: siteSettings.vaBca || '',
         duesRates: {
-          paket_lengkap: Number(ratePaket) || 100000,
-          keamanan: Number(rateKeamanan) || 50000,
-          kebersihan: Number(rateKebersihan) || 35000,
-          kas_sosial: Number(rateSosial) || 25000,
+          paket_lengkap: Math.max(1000, Math.min(50_000_000, Number(ratePaket) || 100000)),
+          keamanan: Math.max(1000, Math.min(50_000_000, Number(rateKeamanan) || 50000)),
+          kebersihan: Math.max(1000, Math.min(50_000_000, Number(rateKebersihan) || 35000)),
+          kas_sosial: Math.max(1000, Math.min(50_000_000, Number(rateSosial) || 25000)),
         },
+        duesPackageMeta: siteSettings.duesPackageMeta || {},
         paymentChannelConfigs: nextPaymentConfigs,
       });
     } finally {
@@ -968,7 +974,19 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
           {isSuperAdmin && (
             <button
               type="button"
-              onClick={() => setShowStaffForm((v) => !v)}
+              onClick={() => {
+                if (showStaffForm) {
+                  setStaffEmail('');
+                  setStaffName('');
+                  setStaffBlock('');
+                  setStaffPos('ketua_rt');
+                  setStaffAccessCode('');
+                  setStaffActive(true);
+                  setShowStaffForm(false);
+                } else {
+                  setShowStaffForm(true);
+                }
+              }}
               className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold rounded-lg bg-slate-900 dark:bg-amber-600 text-white hover:bg-slate-800 dark:hover:bg-amber-700 whitespace-nowrap shrink-0 leading-none"
             >
               <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
@@ -1089,16 +1107,34 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => onToggleStaffInvite(inv)}
-                            className="px-2 py-1 text-[11px] font-medium rounded border border-slate-200 dark:border-slate-700"
+                            disabled={busyStaffActionId === inv.id}
+                            onClick={async () => {
+                              if (busyStaffActionId) return;
+                              setBusyStaffActionId(inv.id);
+                              try {
+                                await onToggleStaffInvite(inv);
+                              } finally {
+                                setBusyStaffActionId(null);
+                              }
+                            }}
+                            className="px-2 py-1 text-[11px] font-medium rounded border border-slate-200 dark:border-slate-700 disabled:opacity-50"
                           >
                             {inv.active ? 'Nonaktifkan' : 'Aktifkan'}
                           </button>
                           <button
                             type="button"
-                            onClick={() => onDeleteStaffInvite(inv)}
+                            disabled={busyStaffActionId === inv.id}
+                            onClick={async () => {
+                              if (busyStaffActionId) return;
+                              setBusyStaffActionId(inv.id);
+                              try {
+                                await onDeleteStaffInvite(inv);
+                              } finally {
+                                setBusyStaffActionId(null);
+                              }
+                            }}
                             title="Hapus Undangan"
-                            className="p-1 text-slate-400 hover:text-red-600"
+                            className="p-1 text-slate-400 hover:text-red-600 disabled:opacity-50"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1141,16 +1177,34 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
                       <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
-                          onClick={() => onToggleStaffMember(m)}
-                          className="px-2 py-1 text-[11px] font-medium rounded border border-slate-200 dark:border-slate-700"
+                          disabled={busyStaffActionId === m.uid}
+                          onClick={async () => {
+                            if (busyStaffActionId) return;
+                            setBusyStaffActionId(m.uid);
+                            try {
+                              await onToggleStaffMember(m);
+                            } finally {
+                              setBusyStaffActionId(null);
+                            }
+                          }}
+                          className="px-2 py-1 text-[11px] font-medium rounded border border-slate-200 dark:border-slate-700 disabled:opacity-50"
                         >
                           {m.active ? 'Bekukan' : 'Pulihkan'}
                         </button>
                         <button
                           type="button"
-                          onClick={() => onRevokeStaffMember(m)}
+                          disabled={busyStaffActionId === m.uid}
+                          onClick={async () => {
+                            if (busyStaffActionId) return;
+                            setBusyStaffActionId(m.uid);
+                            try {
+                              await onRevokeStaffMember(m);
+                            } finally {
+                              setBusyStaffActionId(null);
+                            }
+                          }}
                           title="Cabut Akses Pengurus"
-                          className="p-1 text-slate-400 hover:text-red-600"
+                          className="p-1 text-slate-400 hover:text-red-600 disabled:opacity-50"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -1428,6 +1482,7 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
                 <input
                   type="number"
                   min={1000}
+                  max={50000000}
                   value={ratePaket}
                   onChange={(e) => setRatePaket(Number(e.target.value))}
                   className="w-full px-3 py-2 text-xs font-mono-num rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
@@ -1440,6 +1495,7 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
                 <input
                   type="number"
                   min={1000}
+                  max={50000000}
                   value={rateKeamanan}
                   onChange={(e) => setRateKeamanan(Number(e.target.value))}
                   className="w-full px-3 py-2 text-xs font-mono-num rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
@@ -1452,6 +1508,7 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
                 <input
                   type="number"
                   min={1000}
+                  max={50000000}
                   value={rateKebersihan}
                   onChange={(e) => setRateKebersihan(Number(e.target.value))}
                   className="w-full px-3 py-2 text-xs font-mono-num rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
@@ -1464,6 +1521,7 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
                 <input
                   type="number"
                   min={1000}
+                  max={50000000}
                   value={rateSosial}
                   onChange={(e) => setRateSosial(Number(e.target.value))}
                   className="w-full px-3 py-2 text-xs font-mono-num rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"

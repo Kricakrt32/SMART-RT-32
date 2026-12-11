@@ -159,13 +159,14 @@ service cloud.firestore {
 
     function isValidPopulationStats(data) {
       return data.keys().hasAll(['visibility', 'totalActiveResidents', 'totalHouseholds', 'totalAdded', 'totalRemoved', 'updatedByName', 'updatedAt'])
-        && data.keys().hasOnly(['visibility', 'totalActiveResidents', 'totalHouseholds', 'totalAdded', 'totalRemoved', 'lastActionNote', 'updatedByName', 'updatedAt'])
+        && data.keys().hasOnly(['visibility', 'totalActiveResidents', 'totalHouseholds', 'totalAdded', 'totalRemoved', 'lastActionNote', 'clearedCollections', 'updatedByName', 'updatedAt'])
         && data.visibility == 'rt32_public'
         && data.totalActiveResidents is number && data.totalActiveResidents >= 0 && data.totalActiveResidents <= 100000
         && data.totalHouseholds is number && data.totalHouseholds >= 0 && data.totalHouseholds <= 20000
         && data.totalAdded is number && data.totalAdded >= 0 && data.totalAdded <= 100000
         && data.totalRemoved is number && data.totalRemoved >= 0 && data.totalRemoved <= 100000
         && (!('lastActionNote' in data) || isStr(data.lastActionNote, 0, 200))
+        && (!('clearedCollections' in data) || (data.clearedCollections is map && data.clearedCollections.size() <= 12))
         && isStr(data.updatedByName, 1, 80)
         && data.updatedAt is timestamp;
     }
@@ -544,7 +545,9 @@ service cloud.firestore {
         && statId == 'rt32_summary'
         && isAdmin()
         && isValidPopulationStats(incoming())
-        && incoming().updatedAt == request.time;
+        && incoming().visibility == existing().visibility
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['totalActiveResidents', 'totalHouseholds', 'totalAdded', 'totalRemoved', 'lastActionNote', 'clearedCollections', 'updatedByName', 'updatedAt']);
       allow delete: if isValidId(statId) && isSuperAdmin();
     }
 

@@ -38,6 +38,7 @@ import {
   formatMonthLabel,
   formatRupiah,
   getCurrentMonthKey,
+  isValidImageRef,
 } from '../utils/format';
 import {
   exportDuesReceiptPDF,
@@ -166,7 +167,12 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
   const [proofUploadBusy, setProofUploadBusy] = useState(false);
   const [proofError, setProofError] = useState('');
   const [submittingPay, setSubmittingPay] = useState(false);
-  const [lastRefCode, setLastRefCode] = useState('');
+  const [lastSubmittedPay, setLastSubmittedPay] = useState<{
+    refCode: string;
+    month: string;
+    method: PaymentMethod;
+    amount: number;
+  } | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
 
   // Package & Payment Channel quick editor (Super Admin)
@@ -210,6 +216,8 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
   const [txAmount, setTxAmount] = useState('');
   const [txMonth, setTxMonth] = useState(getCurrentMonthKey());
   const [busyTx, setBusyTx] = useState(false);
+  const [txError, setTxError] = useState('');
+  const [busyDeleteTxId, setBusyDeleteTxId] = useState<string | null>(null);
   const [busyVerifyId, setBusyVerifyId] = useState<string | null>(null);
   const [ledgerFilter, setLedgerFilter] = useState<'all' | CashType>('all');
 
@@ -492,23 +500,33 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
   const handleSaveDuesEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingDues || savingDuesEdit) return;
+    const cleanName = isAdmin ? editDuesName.trim() : editingDues.residentName;
+    const cleanBlock = isAdmin ? editDuesBlock.trim() : editingDues.houseBlock;
+    if (cleanName.length < 1 || cleanBlock.length < 1) {
+      setEditDuesError('Nama warga dan blok rumah tidak boleh kosong.');
+      return;
+    }
+    if (!/^\d{4}-\d{2}$/.test(editDuesMonth)) {
+      setEditDuesError('Format bulan iuran tidak valid (YYYY-MM).');
+      return;
+    }
     const numericAmount = Number(editDuesAmount);
-    if (!numericAmount || numericAmount <= 0) {
-      setEditDuesError('Nominal pembayaran harus lebih dari Rp 0.');
+    if (!Number.isFinite(numericAmount) || numericAmount < 1000 || numericAmount > 50_000_000) {
+      setEditDuesError('Nominal pembayaran harus antara Rp 1.000 hingga Rp 50.000.000.');
       return;
     }
     setEditDuesError('');
     setSavingDuesEdit(true);
     try {
       const ok = await onUpdateDuesPayment(editingDues, {
-        residentName: editDuesName.trim() || editingDues.residentName,
-        houseBlock: editDuesBlock.trim() || editingDues.houseBlock,
+        residentName: cleanName,
+        houseBlock: cleanBlock,
         month: editDuesMonth,
         category: editDuesCat,
         amount: numericAmount,
         method: editDuesMethod,
         status: editDuesStatus,
-        note: editDuesNote,
+        note: editDuesNote.trim(),
         proofImageUrl: editDuesProofUrl,
       });
       if (ok) setEditingDues(null);
@@ -627,8 +645,8 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
   const handleSavePackage = async () => {
     if (!onSaveSiteSettings || !editingPkgKey || savingPkg) return;
     const numeric = Number(draftPkgAmount);
-    if (!numeric || numeric < 1000) {
-      setPkgError('Nominal paket minimal Rp 1.000.');
+    if (!Number.isFinite(numeric) || numeric < 1000 || numeric > 50_000_000) {
+      setPkgError('Nominal paket harus antara Rp 1.000 hingga Rp 50.000.000.');
       return;
     }
     if (!draftPkgLabel.trim()) {
@@ -696,6 +714,10 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
       (payMethod === 'QRIS' ? parsedDraft?.merchantName || siteSettings.bankAccountName : siteSettings.bankAccountName);
     if (!cleanNum) {
       setChannelEditorError('Nomor tujuan / NMID tidak boleh kosong.');
+      return;
+    }
+    if (payMethod === 'QRIS' && !isValidImageRef(draftQrisUrl)) {
+      setChannelEditorError('URL gambar QRIS harus diawali http:// atau https:// (atau unggah file QRIS).');
       return;
     }
     setChannelEditorError('');
@@ -784,7 +806,12 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
         proofImageUrl: proofImageUrl.trim(),
       });
       if (refCode) {
-        setLastRefCode(refCode);
+        setLastSubmittedPay({
+          refCode,
+          month: payMonth,
+          method: payMethod,
+          amount: selectedPkg.amount,
+        });
         setPayNote('');
         setProofImageUrl('');
         setProofError('');
@@ -802,6 +829,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
     setTxDesc(tx.description || '');
     setTxAmount(String(tx.amount));
     setTxMonth(tx.month);
+    setTxError('');
     setShowTxForm(true);
   };
 
@@ -813,19 +841,32 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
     setTxDesc('');
     setTxAmount('');
     setTxMonth(getCurrentMonthKey());
+    setTxError('');
     setShowTxForm(false);
   };
 
   const handleTxSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busyTx) return;
+    if (txTitle.trim().length < 2) {
+      setTxError('Judul transaksi minimal 2 karakter.');
+      return;
+    }
     const numeric = Number(txAmount);
-    if (!numeric || numeric <= 0) return;
+    if (!Number.isFinite(numeric) || numeric < 1000 || numeric > 500_000_000) {
+      setTxError('Nominal transaksi harus antara Rp 1.000 hingga Rp 500.000.000.');
+      return;
+    }
+    if (!/^\d{4}-\d{2}$/.test(txMonth)) {
+      setTxError('Bulan transaksi tidak valid (YYYY-MM).');
+      return;
+    }
+    setTxError('');
     const payload = {
       type: txType,
       category: txCat,
-      title: txTitle,
-      description: txDesc,
+      title: txTitle.trim(),
+      description: txDesc.trim(),
       amount: numeric,
       month: txMonth,
     };
@@ -929,7 +970,11 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
       </section>
 
       {/* Interactive Cashflow & Expense Allocation Charts */}
-      <FinanceCharts transactions={transactions} selectedMonth={selectedMonth} />
+      <FinanceCharts
+        transactions={transactions}
+        selectedMonth={selectedMonth}
+        onSelectMonth={setSelectedMonth}
+      />
 
       {/* Online Dues Payment + Real-Time Cash Ledger */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -1013,6 +1058,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                         <input
                           type="number"
                           min={1000}
+                          max={50000000}
                           value={draftPkgAmount}
                           onChange={(e) => setDraftPkgAmount(e.target.value)}
                           placeholder="Nominal (Rp)"
@@ -1456,16 +1502,16 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                   : 'Masuk untuk Bayar Iuran'}
             </button>
 
-            {lastRefCode && (
+            {lastSubmittedPay && (
               <div className="p-3.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-800 dark:text-emerald-200 space-y-2">
                 <div>
                   Pembayaran tercatat dengan kode{' '}
-                  <span className="font-mono-num font-bold">{lastRefCode}</span>.
+                  <span className="font-mono-num font-bold">{lastSubmittedPay.refCode}</span>.
                 </div>
                 <a
                   href={buildWhatsAppLink(
                     rtWhatsapp,
-                    `Halo Bendahara RT 32, saya ${residentName} (${houseBlock}) baru saja melakukan pembayaran iuran ${payMonth} via ${payMethod} sebesar ${formatRupiah(selectedPkg.amount)}. Kode Ref: ${lastRefCode}.`,
+                    `Halo Bendahara RT 32, saya ${residentName} (${houseBlock}) baru saja melakukan pembayaran iuran ${lastSubmittedPay.month} via ${lastSubmittedPay.method} sebesar ${formatRupiah(lastSubmittedPay.amount)}. Kode Ref: ${lastSubmittedPay.refCode}.`,
                   )}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -1577,6 +1623,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                   type="number"
                   required
                   min={1000}
+                  max={500000000}
                   value={txAmount}
                   onChange={(e) => setTxAmount(e.target.value)}
                   placeholder="Nominal (Rp)"
@@ -1598,6 +1645,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                 placeholder="Keterangan tambahan..."
                 className="sm:col-span-2 px-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
               />
+              {txError && <p className="sm:col-span-2 text-xs text-red-600 dark:text-red-400">{txError}</p>}
               <div className="sm:col-span-2 flex gap-2">
                 {editingTxId && (
                   <button
@@ -1678,9 +1726,18 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                             </button>
                             <button
                               type="button"
-                              onClick={() => onDeleteCashTransaction(tx.id)}
+                              disabled={busyDeleteTxId === tx.id}
+                              onClick={async () => {
+                                if (busyDeleteTxId) return;
+                                setBusyDeleteTxId(tx.id);
+                                try {
+                                  await onDeleteCashTransaction(tx.id);
+                                } finally {
+                                  setBusyDeleteTxId(null);
+                                }
+                              }}
                               title="Hapus Transaksi"
-                              className="p-1.5 rounded-md text-slate-400 hover:text-red-600 dark:hover:text-red-400"
+                              className="p-1.5 rounded-md text-slate-400 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-50"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>

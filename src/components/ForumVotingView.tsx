@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Check, MessageSquare, Pencil, Plus, Send, Trash2, Vote } from 'lucide-react';
 import type { ForumCategory, ForumPost, ForumReply, ForumStatus, Poll } from '../types';
 import { formatDateTimeID } from '../utils/format';
@@ -114,9 +114,34 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
   const [editPollStatus, setEditPollStatus] = useState<'aktif' | 'ditutup'>('aktif');
 
   const [busyPost, setBusyPost] = useState(false);
+  const [busyPostActionId, setBusyPostActionId] = useState<string | null>(null);
   const [busyReplyPostId, setBusyReplyPostId] = useState<string | null>(null);
+  const [busyReplyActionId, setBusyReplyActionId] = useState<string | null>(null);
   const [busyPoll, setBusyPoll] = useState(false);
+  const [busyPollActionId, setBusyPollActionId] = useState<string | null>(null);
   const [busyVotePollId, setBusyVotePollId] = useState<string | null>(null);
+  const [postFormError, setPostFormError] = useState('');
+  const [editPostError, setEditPostError] = useState('');
+  const [pollFormError, setPollFormError] = useState('');
+  const [editPollError, setEditPollError] = useState('');
+
+  useEffect(() => {
+    if (expandedPostId && !forumPosts.some((p) => p.id === expandedPostId)) {
+      setExpandedPostId(null);
+      onExpandedPostChange(null);
+    }
+    if (editingPostId && !forumPosts.some((p) => p.id === editingPostId)) {
+      setEditingPostId(null);
+      setEditPostError('');
+    }
+  }, [forumPosts, expandedPostId, editingPostId, onExpandedPostChange]);
+
+  useEffect(() => {
+    if (editingPollId && !polls.some((p) => p.id === editingPollId)) {
+      setEditingPollId(null);
+      setEditPollError('');
+    }
+  }, [polls, editingPollId]);
 
   const filteredPosts = useMemo(
     () => forumPosts.filter((p) => catFilter === 'all' || p.category === catFilter),
@@ -130,9 +155,18 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
       return;
     }
     if (busyPost) return;
+    if (postTitle.trim().length < 3 || postContent.trim().length < 5) {
+      setPostFormError('Judul minimal 3 karakter dan isi diskusi minimal 5 karakter.');
+      return;
+    }
+    setPostFormError('');
     setBusyPost(true);
     try {
-      const ok = await onCreatePost({ category: postCat, title: postTitle, content: postContent });
+      const ok = await onCreatePost({
+        category: postCat,
+        title: postTitle.trim(),
+        content: postContent.trim(),
+      });
       if (ok) {
         setPostTitle('');
         setPostContent('');
@@ -155,7 +189,7 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
       onRequireLogin();
       return;
     }
-    if (!replyDraft.trim() || busyReplyPostId) return;
+    if (replyDraft.trim().length < 2 || busyReplyPostId) return;
     setBusyReplyPostId(postId);
     try {
       const ok = await onCreateReply(postId, replyDraft.trim());
@@ -168,19 +202,27 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
   const handleCreatePoll = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busyPoll) return;
+    if (pollQuestion.trim().length < 5) {
+      setPollFormError('Pertanyaan voting minimal 5 karakter.');
+      return;
+    }
     const lines = pollOptionsText
       .split('\n')
       .map((l) => l.trim())
       .filter(Boolean)
       .slice(0, 6);
-    if (lines.length < 2) return;
+    if (lines.length < 2) {
+      setPollFormError('Masukkan minimal 2 pilihan jawaban (1 pilihan per baris).');
+      return;
+    }
+    setPollFormError('');
     setBusyPoll(true);
     try {
       const ok = await onCreatePoll({
-        question: pollQuestion,
-        description: pollDesc,
+        question: pollQuestion.trim(),
+        description: pollDesc.trim(),
         options: lines,
-        deadline: pollDeadline,
+        deadline: pollDeadline.trim().slice(0, 40),
       });
       if (ok) {
         setPollQuestion('');
@@ -294,6 +336,7 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                 placeholder="Tuliskan pertanyaan atau ide Anda untuk warga dan pengurus RT..."
                 className="w-full px-3 py-2 text-sm rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
               />
+              {postFormError && <p className="text-xs text-red-600 dark:text-red-400">{postFormError}</p>}
               <button
                 type="submit"
                 disabled={busyPost}
@@ -305,7 +348,17 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
           )}
 
           <div className="divide-y divide-slate-200 dark:divide-slate-800">
-            {filteredPosts.map((post) => {
+            {filteredPosts.length === 0 ? (
+              <div className="py-10 text-center space-y-2">
+                <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                  Belum ada topik diskusi {catFilter === 'all' ? 'warga' : 'pada kategori ini'}.
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Klik tombol &quot;Mulai Topik&quot; di atas untuk membuka musyawarah atau pertanyaan baru.
+                </p>
+              </div>
+            ) : (
+              filteredPosts.map((post) => {
               const replies = repliesByPost[post.id] || [];
               const isExpanded = expandedPostId === post.id;
               return (
@@ -329,12 +382,14 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                             onClick={() => {
                               if (editingPostId === post.id) {
                                 setEditingPostId(null);
+                                setEditPostError('');
                               } else {
                                 setEditingPostId(post.id);
                                 setEditPostCat(post.category);
                                 setEditPostTitle(post.title);
                                 setEditPostContent(post.content);
                                 setEditPostStatus(post.status);
+                                setEditPostError('');
                               }
                             }}
                             title="Edit Topik"
@@ -344,9 +399,18 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => onDeletePost(post.id)}
+                            disabled={busyPostActionId === post.id}
+                            onClick={async () => {
+                              if (busyPostActionId) return;
+                              setBusyPostActionId(post.id);
+                              try {
+                                await onDeletePost(post.id);
+                              } finally {
+                                setBusyPostActionId(null);
+                              }
+                            }}
                             title="Hapus Topik"
-                            className="p-1 rounded text-slate-400 hover:text-red-600 dark:hover:text-red-400"
+                            className="p-1 rounded text-slate-400 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-50"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -359,13 +423,24 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                     <form
                       onSubmit={async (e) => {
                         e.preventDefault();
-                        const ok = await onEditPost(post.id, {
-                          category: editPostCat,
-                          title: editPostTitle,
-                          content: editPostContent,
-                          status: editPostStatus,
-                        });
-                        if (ok) setEditingPostId(null);
+                        if (busyPostActionId) return;
+                        if (editPostTitle.trim().length < 3 || editPostContent.trim().length < 5) {
+                          setEditPostError('Judul minimal 3 karakter dan isi minimal 5 karakter.');
+                          return;
+                        }
+                        setEditPostError('');
+                        setBusyPostActionId(post.id);
+                        try {
+                          const ok = await onEditPost(post.id, {
+                            category: editPostCat,
+                            title: editPostTitle.trim(),
+                            content: editPostContent.trim(),
+                            status: editPostStatus,
+                          });
+                          if (ok) setEditingPostId(null);
+                        } finally {
+                          setBusyPostActionId(null);
+                        }
                       }}
                       className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2"
                     >
@@ -394,6 +469,8 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                       <input
                         type="text"
                         required
+                        minLength={3}
+                        maxLength={160}
                         value={editPostTitle}
                         onChange={(e) => setEditPostTitle(e.target.value)}
                         className="w-full px-3 py-1.5 text-sm rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
@@ -401,23 +478,30 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                       <textarea
                         rows={3}
                         required
+                        minLength={5}
+                        maxLength={2000}
                         value={editPostContent}
                         onChange={(e) => setEditPostContent(e.target.value)}
                         className="w-full px-3 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
                       />
+                      {editPostError && <p className="text-xs text-red-600 dark:text-red-400">{editPostError}</p>}
                       <div className="flex justify-end gap-2">
                         <button
                           type="button"
-                          onClick={() => setEditingPostId(null)}
+                          onClick={() => {
+                            setEditingPostId(null);
+                            setEditPostError('');
+                          }}
                           className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700"
                         >
                           Batal
                         </button>
                         <button
                           type="submit"
-                          className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#064E3B] text-white"
+                          disabled={busyPostActionId === post.id}
+                          className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#064E3B] text-white disabled:opacity-60"
                         >
-                          Simpan
+                          {busyPostActionId === post.id ? 'Menyimpan...' : 'Simpan'}
                         </button>
                       </div>
                     </form>
@@ -446,8 +530,17 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                       <div className="flex flex-wrap items-center gap-3">
                         <button
                           type="button"
-                          onClick={() => onPromotePostToPoll(post)}
-                          className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400 hover:underline"
+                          disabled={busyPostActionId === post.id}
+                          onClick={async () => {
+                            if (busyPostActionId) return;
+                            setBusyPostActionId(post.id);
+                            try {
+                              await onPromotePostToPoll(post);
+                            } finally {
+                              setBusyPostActionId(null);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400 hover:underline disabled:opacity-50"
                         >
                           <Vote className="w-3.5 h-3.5" />
                           Angkat Jadi Voting
@@ -455,8 +548,17 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                         {post.status !== 'ditutup' && post.status !== 'terjawab' && (
                           <button
                             type="button"
-                            onClick={() => onUpdatePostStatus(post.id, 'terjawab')}
-                            className="text-xs text-slate-600 dark:text-slate-300 hover:text-emerald-700"
+                            disabled={busyPostActionId === post.id}
+                            onClick={async () => {
+                              if (busyPostActionId) return;
+                              setBusyPostActionId(post.id);
+                              try {
+                                await onUpdatePostStatus(post.id, 'terjawab');
+                              } finally {
+                                setBusyPostActionId(null);
+                              }
+                            }}
+                            className="text-xs text-slate-600 dark:text-slate-300 hover:text-emerald-700 disabled:opacity-50"
                           >
                             Tandai Terjawab
                           </button>
@@ -464,8 +566,17 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                         {post.status !== 'ditutup' && (
                           <button
                             type="button"
-                            onClick={() => onUpdatePostStatus(post.id, 'ditutup')}
-                            className="text-xs text-slate-500 hover:text-red-600"
+                            disabled={busyPostActionId === post.id}
+                            onClick={async () => {
+                              if (busyPostActionId) return;
+                              setBusyPostActionId(post.id);
+                              try {
+                                await onUpdatePostStatus(post.id, 'ditutup');
+                              } finally {
+                                setBusyPostActionId(null);
+                              }
+                            }}
+                            className="text-xs text-slate-500 hover:text-red-600 disabled:opacity-50"
                           >
                             Tutup
                           </button>
@@ -511,9 +622,18 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                                   )}
                                   <button
                                     type="button"
-                                    onClick={() => onDeleteReply(post.id, r.id)}
+                                    disabled={busyReplyActionId === r.id}
+                                    onClick={async () => {
+                                      if (busyReplyActionId) return;
+                                      setBusyReplyActionId(r.id);
+                                      try {
+                                        await onDeleteReply(post.id, r.id);
+                                      } finally {
+                                        setBusyReplyActionId(null);
+                                      }
+                                    }}
                                     title="Hapus Balasan"
-                                    className="p-1 text-slate-400 hover:text-red-600"
+                                    className="p-1 text-slate-400 hover:text-red-600 disabled:opacity-50"
                                   >
                                     <Trash2 className="w-3 h-3" />
                                   </button>
@@ -525,8 +645,14 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                               <form
                                 onSubmit={async (e) => {
                                   e.preventDefault();
-                                  const ok = await onEditReply(post.id, r.id, editReplyContent);
-                                  if (ok) setEditingReplyId(null);
+                                  if (busyReplyActionId || editReplyContent.trim().length < 2) return;
+                                  setBusyReplyActionId(r.id);
+                                  try {
+                                    const ok = await onEditReply(post.id, r.id, editReplyContent.trim());
+                                    if (ok) setEditingReplyId(null);
+                                  } finally {
+                                    setBusyReplyActionId(null);
+                                  }
                                 }}
                                 className="flex gap-2"
                               >
@@ -541,7 +667,8 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                                 />
                                 <button
                                   type="submit"
-                                  className="h-8 px-3 text-xs font-semibold rounded-lg bg-[#064E3B] text-white"
+                                  disabled={busyReplyActionId === r.id}
+                                  className="h-8 px-3 text-xs font-semibold rounded-lg bg-[#064E3B] text-white disabled:opacity-60"
                                 >
                                   Simpan
                                 </button>
@@ -579,7 +706,8 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                   )}
                 </article>
               );
-            })}
+            })
+            )}
           </div>
         </div>
 
@@ -640,6 +768,7 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
               <div className="flex gap-2">
                 <input
                   type="text"
+                  maxLength={40}
                   value={pollDeadline}
                   onChange={(e) => setPollDeadline(e.target.value)}
                   placeholder="Batas waktu"
@@ -653,11 +782,24 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                   {busyPoll ? 'Menerbitkan...' : 'Terbitkan'}
                 </button>
               </div>
+              {pollFormError && <p className="text-xs text-red-600 dark:text-red-400">{pollFormError}</p>}
             </form>
           )}
 
           <div className="space-y-5">
-            {polls.map((poll) => {
+            {polls.length === 0 ? (
+              <div className="py-10 text-center space-y-2 border border-dashed border-slate-200 dark:border-slate-800 rounded-lg px-4">
+                <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                  Belum ada voting keputusan warga saat ini.
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {isAdmin
+                    ? 'Klik "Buat Voting" di atas jika pengurus ingin membuka jajak pendapat baru.'
+                    : 'Pengurus RT akan menerbitkan voting baru saat ada keputusan bersama yang perlu disepakati.'}
+                </p>
+              </div>
+            ) : (
+              polls.map((poll) => {
               const chosenOption = userVotes[poll.id];
               const total = poll.totalVotes || 0;
               return (
@@ -684,12 +826,14 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                             onClick={() => {
                               if (editingPollId === poll.id) {
                                 setEditingPollId(null);
+                                setEditPollError('');
                               } else {
                                 setEditingPollId(poll.id);
                                 setEditPollQ(poll.question);
                                 setEditPollDesc(poll.description || '');
                                 setEditPollDeadline(poll.deadline || '');
                                 setEditPollStatus(poll.status);
+                                setEditPollError('');
                               }
                             }}
                             title="Edit Voting"
@@ -699,9 +843,18 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => onDeletePoll(poll.id)}
+                            disabled={busyPollActionId === poll.id}
+                            onClick={async () => {
+                              if (busyPollActionId) return;
+                              setBusyPollActionId(poll.id);
+                              try {
+                                await onDeletePoll(poll.id);
+                              } finally {
+                                setBusyPollActionId(null);
+                              }
+                            }}
                             title="Hapus Voting"
-                            className="p-1 text-slate-400 hover:text-red-600"
+                            className="p-1 text-slate-400 hover:text-red-600 disabled:opacity-50"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -715,13 +868,24 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                     <form
                       onSubmit={async (e) => {
                         e.preventDefault();
-                        const ok = await onEditPoll(poll.id, {
-                          question: editPollQ,
-                          description: editPollDesc,
-                          deadline: editPollDeadline,
-                          status: editPollStatus,
-                        });
-                        if (ok) setEditingPollId(null);
+                        if (busyPollActionId) return;
+                        if (editPollQ.trim().length < 5) {
+                          setEditPollError('Pertanyaan voting minimal 5 karakter.');
+                          return;
+                        }
+                        setEditPollError('');
+                        setBusyPollActionId(poll.id);
+                        try {
+                          const ok = await onEditPoll(poll.id, {
+                            question: editPollQ.trim(),
+                            description: editPollDesc.trim(),
+                            deadline: editPollDeadline.trim().slice(0, 40),
+                            status: editPollStatus,
+                          });
+                          if (ok) setEditingPollId(null);
+                        } finally {
+                          setBusyPollActionId(null);
+                        }
                       }}
                       className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2"
                     >
@@ -745,6 +909,7 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                       <div className="flex gap-2">
                         <input
                           type="text"
+                          maxLength={40}
                           value={editPollDeadline}
                           onChange={(e) => setEditPollDeadline(e.target.value)}
                           placeholder="Batas waktu"
@@ -759,19 +924,24 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                           <option value="ditutup">Ditutup</option>
                         </select>
                       </div>
+                      {editPollError && <p className="text-xs text-red-600 dark:text-red-400">{editPollError}</p>}
                       <div className="flex justify-end gap-2">
                         <button
                           type="button"
-                          onClick={() => setEditingPollId(null)}
+                          onClick={() => {
+                            setEditingPollId(null);
+                            setEditPollError('');
+                          }}
                           className="px-3 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-700"
                         >
                           Batal
                         </button>
                         <button
                           type="submit"
-                          className="px-3 py-1 text-xs font-semibold rounded-lg bg-[#064E3B] text-white"
+                          disabled={busyPollActionId === poll.id}
+                          className="px-3 py-1 text-xs font-semibold rounded-lg bg-[#064E3B] text-white disabled:opacity-60"
                         >
-                          Simpan
+                          {busyPollActionId === poll.id ? 'Menyimpan...' : 'Simpan'}
                         </button>
                       </div>
                     </form>
@@ -838,10 +1008,17 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                     {isAdmin && (
                       <button
                         type="button"
-                        onClick={() =>
-                          onTogglePollStatus(poll.id, poll.status === 'aktif' ? 'ditutup' : 'aktif')
-                        }
-                        className="text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap shrink-0"
+                        disabled={busyPollActionId === poll.id}
+                        onClick={async () => {
+                          if (busyPollActionId) return;
+                          setBusyPollActionId(poll.id);
+                          try {
+                            await onTogglePollStatus(poll.id, poll.status === 'aktif' ? 'ditutup' : 'aktif');
+                          } finally {
+                            setBusyPollActionId(null);
+                          }
+                        }}
+                        className="text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap shrink-0 disabled:opacity-50"
                       >
                         {poll.status === 'aktif' ? 'Tutup Voting' : 'Buka Lagi'}
                       </button>
@@ -849,7 +1026,8 @@ export const ForumVotingView: React.FC<ForumVotingViewProps> = ({
                   </div>
                 </div>
               );
-            })}
+            })
+            )}
           </div>
         </div>
       </section>

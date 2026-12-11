@@ -27,19 +27,25 @@ export function formatMonthLabel(monthKey: string): string {
 
 export function toDateObj(ts: unknown): Date {
   if (!ts) return new Date();
-  if (ts instanceof Date) return ts;
-  if (typeof ts === 'string' || typeof ts === 'number') return new Date(ts);
+  if (ts instanceof Date) return Number.isNaN(ts.getTime()) ? new Date() : ts;
+  if (typeof ts === 'string' || typeof ts === 'number') {
+    const parsed = new Date(ts);
+    return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  }
   if (typeof ts === 'object' && ts !== null && 'toDate' in ts && typeof (ts as { toDate: () => Date }).toDate === 'function') {
-    return (ts as { toDate: () => Date }).toDate();
+    const converted = (ts as { toDate: () => Date }).toDate();
+    return Number.isNaN(converted.getTime()) ? new Date() : converted;
   }
   if (typeof ts === 'object' && ts !== null && 'seconds' in ts) {
-    return new Date(Number((ts as { seconds: number }).seconds) * 1000);
+    const parsed = new Date(Number((ts as { seconds: number }).seconds) * 1000);
+    return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
   }
   return new Date();
 }
 
 export function formatDateTimeID(ts: unknown): string {
   const d = toDateObj(ts);
+  if (Number.isNaN(d.getTime())) return '-';
   return new Intl.DateTimeFormat('id-ID', {
     day: '2-digit',
     month: 'short',
@@ -47,6 +53,13 @@ export function formatDateTimeID(ts: unknown): string {
     hour: '2-digit',
     minute: '2-digit',
   }).format(d);
+}
+
+export function isValidImageRef(val: string): boolean {
+  const t = val.trim();
+  if (!t) return true;
+  if (/^https?:\/\/.+$/i.test(t)) return true;
+  return /^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(t);
 }
 
 export function normalizeWaPhone(raw: string): string {

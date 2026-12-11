@@ -79,6 +79,7 @@ export interface PopulationStats {
   totalAdded: number;
   totalRemoved: number;
   lastActionNote?: string;
+  clearedCollections?: Record<string, boolean>;
   updatedByName: string;
   updatedAt?: unknown;
 }
