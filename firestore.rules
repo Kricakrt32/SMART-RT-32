@@ -172,7 +172,7 @@ service cloud.firestore {
 
     function isValidSiteSettings(data) {
       return data.keys().hasAll(['visibility', 'portalName', 'portalTagline', 'heroTitle', 'heroSubtitle', 'bankAccountName', 'duesRates', 'updatedByName', 'updatedAt'])
-        && data.keys().hasOnly(['visibility', 'portalName', 'portalTagline', 'heroTitle', 'heroSubtitle', 'heroImageUrl', 'heroImageCaption', 'logoUrl', 'rtWhatsapp', 'qrisNmid', 'qrisImageUrl', 'vaBri', 'vaBca', 'bankAccountName', 'duesRates', 'updatedByName', 'updatedAt'])
+        && data.keys().hasOnly(['visibility', 'portalName', 'portalTagline', 'heroTitle', 'heroSubtitle', 'heroImageUrl', 'heroImageCaption', 'logoUrl', 'rtWhatsapp', 'qrisNmid', 'qrisImageUrl', 'vaBri', 'vaBca', 'bankAccountName', 'duesRates', 'duesPackageMeta', 'paymentChannelConfigs', 'updatedByName', 'updatedAt'])
         && data.visibility == 'rt32_public'
         && isStr(data.portalName, 2, 60)
         && isStr(data.portalTagline, 2, 120)
@@ -188,6 +188,8 @@ service cloud.firestore {
         && (!('vaBca' in data) || isStr(data.vaBca, 0, 40))
         && isStr(data.bankAccountName, 1, 80)
         && data.duesRates is map && data.duesRates.size() >= 4 && data.duesRates.size() <= 8
+        && (!('duesPackageMeta' in data) || (data.duesPackageMeta is map && data.duesPackageMeta.size() <= 8))
+        && (!('paymentChannelConfigs' in data) || (data.paymentChannelConfigs is map && data.paymentChannelConfigs.size() <= 10))
         && isStr(data.updatedByName, 1, 80)
         && data.updatedAt is timestamp;
     }

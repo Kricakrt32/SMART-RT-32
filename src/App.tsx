@@ -3231,6 +3231,8 @@ export default function App() {
         vaBca: clampText(data.vaBca || '', 40),
         bankAccountName: clampText(data.bankAccountName, 80),
         duesRates: data.duesRates,
+        duesPackageMeta: data.duesPackageMeta ?? siteSettings.duesPackageMeta ?? {},
+        paymentChannelConfigs: data.paymentChannelConfigs ?? siteSettings.paymentChannelConfigs ?? {},
         updatedByName: clampText(profile?.displayName || 'Super Admin RT 32', 80),
         updatedAt: serverTimestamp(),
       });

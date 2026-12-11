@@ -83,6 +83,18 @@ export interface PopulationStats {
   updatedAt?: unknown;
 }
 
+export interface DuesPackageMetaItem {
+  label: string;
+  desc: string;
+  active: boolean;
+}
+
+export interface PaymentChannelConfigItem {
+  accountNumber: string;
+  accountName?: string;
+  active: boolean;
+}
+
 export interface SiteSettings {
   visibility: 'rt32_public';
   portalName: string;
@@ -104,6 +116,8 @@ export interface SiteSettings {
     kebersihan: number;
     kas_sosial: number;
   };
+  duesPackageMeta?: Partial<Record<DuesCategory, DuesPackageMetaItem>>;
+  paymentChannelConfigs?: Partial<Record<PaymentMethod, PaymentChannelConfigItem>>;
   updatedByName: string;
   updatedAt?: unknown;
 }

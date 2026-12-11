@@ -123,6 +123,8 @@
         "vaBca": { "type": "string", "maxLength": 40 },
         "bankAccountName": { "type": "string", "minLength": 1, "maxLength": 80 },
         "duesRates": { "type": "object" },
+        "duesPackageMeta": { "type": "object" },
+        "paymentChannelConfigs": { "type": "object" },
         "updatedByName": { "type": "string", "minLength": 1, "maxLength": 80 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

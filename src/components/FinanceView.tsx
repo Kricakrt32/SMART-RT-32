@@ -25,7 +25,9 @@ import type {
   CashTransaction,
   CashType,
   DuesCategory,
+  DuesPackageMetaItem,
   DuesPayment,
+  PaymentChannelConfigItem,
   PaymentMethod,
   PaymentStatus,
   SiteSettings,
@@ -150,13 +152,22 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
   const [lastRefCode, setLastRefCode] = useState('');
   const [copiedCode, setCopiedCode] = useState(false);
 
-  // QRIS quick editor & modals
-  const [showQrisEditor, setShowQrisEditor] = useState(false);
+  // Package & Payment Channel quick editor (Super Admin)
+  const [editingPkgKey, setEditingPkgKey] = useState<DuesCategory | null>(null);
+  const [draftPkgLabel, setDraftPkgLabel] = useState('');
+  const [draftPkgDesc, setDraftPkgDesc] = useState('');
+  const [draftPkgAmount, setDraftPkgAmount] = useState('');
+  const [savingPkg, setSavingPkg] = useState(false);
+  const [pkgError, setPkgError] = useState('');
+
+  // Payment channel inline editor (works for QRIS, VA BRI, VA BCA, GoPay, OVO, Transfer Bank)
+  const [showChannelEditor, setShowChannelEditor] = useState(false);
   const [draftQrisUrl, setDraftQrisUrl] = useState(siteSettings.qrisImageUrl || '');
-  const [draftQrisNmid, setDraftQrisNmid] = useState(siteSettings.qrisNmid || '');
+  const [draftChannelNumber, setDraftChannelNumber] = useState('');
+  const [draftChannelHolder, setDraftChannelHolder] = useState(siteSettings.bankAccountName);
   const [qrisUploadBusy, setQrisUploadBusy] = useState(false);
-  const [qrisSaveBusy, setQrisSaveBusy] = useState(false);
-  const [qrisEditorError, setQrisEditorError] = useState('');
+  const [channelSaveBusy, setChannelSaveBusy] = useState(false);
+  const [channelEditorError, setChannelEditorError] = useState('');
   const [qrisZoomOpen, setQrisZoomOpen] = useState(false);
   const [viewingProofPayment, setViewingProofPayment] = useState<DuesPayment | null>(null);
 
@@ -193,42 +204,105 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
   const [deleteLinkedCash, setDeleteLinkedCash] = useState(true);
   const [deletingDuesBusy, setDeletingDuesBusy] = useState(false);
 
-  React.useEffect(() => {
-    setDraftQrisUrl(siteSettings.qrisImageUrl || '');
-    setDraftQrisNmid(siteSettings.qrisNmid || '');
-  }, [siteSettings.qrisImageUrl, siteSettings.qrisNmid]);
-
-  const duesPackages = useMemo(
-    () => [
+  const duesPackages = useMemo(() => {
+    const meta = siteSettings.duesPackageMeta || {};
+    const defaults: { value: DuesCategory; label: string; amount: number; desc: string }[] = [
       {
-        value: 'paket_lengkap' as DuesCategory,
+        value: 'paket_lengkap',
         label: 'Paket Lengkap Bulanan',
         amount: siteSettings.duesRates.paket_lengkap,
         desc: 'Keamanan + Kebersihan + Kas Sosial',
       },
       {
-        value: 'keamanan' as DuesCategory,
+        value: 'keamanan',
         label: 'Iuran Keamanan & Ronda',
         amount: siteSettings.duesRates.keamanan,
         desc: 'Operasional Pos Kamling & Satpam',
       },
       {
-        value: 'kebersihan' as DuesCategory,
+        value: 'kebersihan',
         label: 'Iuran Kebersihan & Sampah',
         amount: siteSettings.duesRates.kebersihan,
         desc: 'Pengangkutan sampah & taman',
       },
       {
-        value: 'kas_sosial' as DuesCategory,
+        value: 'kas_sosial',
         label: 'Kas Sosial & Kematian',
         amount: siteSettings.duesRates.kas_sosial,
         desc: 'Dana sosial kemasyarakatan RT 32',
       },
-    ],
-    [siteSettings.duesRates],
+    ];
+    return defaults.map((def) => {
+      const m = meta[def.value];
+      return {
+        value: def.value,
+        label: m?.label?.trim() || def.label,
+        desc: m?.desc?.trim() || def.desc,
+        amount: def.amount,
+        active: m?.active !== false,
+      };
+    });
+  }, [siteSettings.duesRates, siteSettings.duesPackageMeta]);
+
+  const activeDuesPackages = useMemo(() => {
+    const active = duesPackages.filter((p) => p.active);
+    return active.length > 0 ? active : [duesPackages[0]];
+  }, [duesPackages]);
+
+  const hiddenDuesPackages = useMemo(
+    () => duesPackages.filter((p) => !p.active),
+    [duesPackages],
   );
 
-  const selectedPkg = duesPackages.find((p) => p.value === payCategory) || duesPackages[0];
+  const paymentChannels = useMemo(() => {
+    const cfgs = siteSettings.paymentChannelConfigs || {};
+    return METHODS.map((method) => {
+      const cfg = cfgs[method];
+      let accountNumber = cfg?.accountNumber?.trim() || siteSettings.rtWhatsapp || rtWhatsapp;
+      if (method === 'QRIS') accountNumber = siteSettings.qrisNmid || cfg?.accountNumber?.trim() || 'ID102003200032';
+      else if (method === 'VA BRI') accountNumber = siteSettings.vaBri || cfg?.accountNumber?.trim() || '888320001928374';
+      else if (method === 'VA BCA') accountNumber = siteSettings.vaBca || cfg?.accountNumber?.trim() || '390320001928374';
+      return {
+        method,
+        accountNumber,
+        accountName: cfg?.accountName?.trim() || siteSettings.bankAccountName,
+        active: cfg?.active !== false,
+      };
+    });
+  }, [siteSettings, rtWhatsapp]);
+
+  const activePaymentChannels = useMemo(() => {
+    const active = paymentChannels.filter((c) => c.active);
+    return active.length > 0 ? active : [paymentChannels[0]];
+  }, [paymentChannels]);
+
+  const hiddenPaymentChannels = useMemo(
+    () => paymentChannels.filter((c) => !c.active),
+    [paymentChannels],
+  );
+
+  const activeChannel =
+    activePaymentChannels.find((c) => c.method === payMethod) || activePaymentChannels[0];
+
+  React.useEffect(() => {
+    if (!activeDuesPackages.some((p) => p.value === payCategory)) {
+      setPayCategory(activeDuesPackages[0].value);
+    }
+  }, [activeDuesPackages, payCategory]);
+
+  React.useEffect(() => {
+    if (!activePaymentChannels.some((c) => c.method === payMethod)) {
+      setPayMethod(activePaymentChannels[0].method);
+    }
+  }, [activePaymentChannels, payMethod]);
+
+  React.useEffect(() => {
+    setDraftQrisUrl(siteSettings.qrisImageUrl || '');
+    setDraftChannelNumber(activeChannel?.accountNumber || '');
+    setDraftChannelHolder(activeChannel?.accountName || siteSettings.bankAccountName);
+  }, [siteSettings.qrisImageUrl, siteSettings.bankAccountName, activeChannel]);
+
+  const selectedPkg = activeDuesPackages.find((p) => p.value === payCategory) || activeDuesPackages[0];
 
   const monthTransactions = useMemo(
     () =>
@@ -365,7 +439,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
   const handleQuickQrisUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    setQrisEditorError('');
+    setChannelEditorError('');
     setQrisUploadBusy(true);
     try {
       const compressed = await compressImageFile(file, {
@@ -375,37 +449,155 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
       });
       setDraftQrisUrl(compressed);
     } catch (err) {
-      setQrisEditorError(err instanceof Error ? err.message : 'Gagal memproses gambar QRIS.');
+      setChannelEditorError(err instanceof Error ? err.message : 'Gagal memproses gambar QRIS.');
     } finally {
       setQrisUploadBusy(false);
       e.target.value = '';
     }
   };
 
-  const handleSaveQuickQris = async () => {
-    if (!onSaveSiteSettings) return;
-    setQrisEditorError('');
-    setQrisSaveBusy(true);
+  const buildSettingsPayload = (
+    overrides: Partial<Omit<SiteSettings, 'visibility' | 'updatedByName' | 'updatedAt'>>,
+  ): Omit<SiteSettings, 'visibility' | 'updatedByName' | 'updatedAt'> => ({
+    portalName: siteSettings.portalName,
+    portalTagline: siteSettings.portalTagline,
+    heroTitle: siteSettings.heroTitle,
+    heroSubtitle: siteSettings.heroSubtitle,
+    heroImageUrl: siteSettings.heroImageUrl || '',
+    heroImageCaption: siteSettings.heroImageCaption || '',
+    logoUrl: siteSettings.logoUrl || '',
+    rtWhatsapp: siteSettings.rtWhatsapp || '081234567832',
+    qrisNmid: siteSettings.qrisNmid || '',
+    qrisImageUrl: siteSettings.qrisImageUrl || '',
+    vaBri: siteSettings.vaBri || '',
+    vaBca: siteSettings.vaBca || '',
+    bankAccountName: siteSettings.bankAccountName,
+    duesRates: siteSettings.duesRates,
+    duesPackageMeta: siteSettings.duesPackageMeta || {},
+    paymentChannelConfigs: siteSettings.paymentChannelConfigs || {},
+    ...overrides,
+  });
+
+  const startEditPackage = (pkg: (typeof duesPackages)[number]) => {
+    setEditingPkgKey(pkg.value);
+    setDraftPkgLabel(pkg.label);
+    setDraftPkgDesc(pkg.desc);
+    setDraftPkgAmount(String(pkg.amount));
+    setPkgError('');
+  };
+
+  const handleSavePackage = async () => {
+    if (!onSaveSiteSettings || !editingPkgKey || savingPkg) return;
+    const numeric = Number(draftPkgAmount);
+    if (!numeric || numeric < 1000) {
+      setPkgError('Nominal paket minimal Rp 1.000.');
+      return;
+    }
+    if (!draftPkgLabel.trim()) {
+      setPkgError('Nama paket tidak boleh kosong.');
+      return;
+    }
+    setPkgError('');
+    setSavingPkg(true);
     try {
-      const ok = await onSaveSiteSettings({
-        portalName: siteSettings.portalName,
-        portalTagline: siteSettings.portalTagline,
-        heroTitle: siteSettings.heroTitle,
-        heroSubtitle: siteSettings.heroSubtitle,
-        heroImageUrl: siteSettings.heroImageUrl || '',
-        heroImageCaption: siteSettings.heroImageCaption || '',
-        logoUrl: siteSettings.logoUrl || '',
-        rtWhatsapp: siteSettings.rtWhatsapp || '081234567832',
-        qrisNmid: draftQrisNmid.trim(),
-        qrisImageUrl: draftQrisUrl.trim(),
-        vaBri: siteSettings.vaBri || '',
-        vaBca: siteSettings.vaBca || '',
-        bankAccountName: siteSettings.bankAccountName,
-        duesRates: siteSettings.duesRates,
-      });
-      if (ok) setShowQrisEditor(false);
+      const nextMeta: Partial<Record<DuesCategory, DuesPackageMetaItem>> = {
+        ...(siteSettings.duesPackageMeta || {}),
+        [editingPkgKey]: {
+          label: draftPkgLabel.trim().slice(0, 60),
+          desc: draftPkgDesc.trim().slice(0, 120),
+          active: true,
+        },
+      };
+      const nextRates = {
+        ...siteSettings.duesRates,
+        [editingPkgKey]: numeric,
+      };
+      const ok = await onSaveSiteSettings(
+        buildSettingsPayload({ duesRates: nextRates, duesPackageMeta: nextMeta }),
+      );
+      if (ok) setEditingPkgKey(null);
     } finally {
-      setQrisSaveBusy(false);
+      setSavingPkg(false);
+    }
+  };
+
+  const handleTogglePackageActive = async (pkg: (typeof duesPackages)[number], active: boolean) => {
+    if (!onSaveSiteSettings || savingPkg) return;
+    if (!active && activeDuesPackages.length <= 1) return;
+    setSavingPkg(true);
+    try {
+      const nextMeta: Partial<Record<DuesCategory, DuesPackageMetaItem>> = {
+        ...(siteSettings.duesPackageMeta || {}),
+        [pkg.value]: {
+          label: pkg.label,
+          desc: pkg.desc,
+          active,
+        },
+      };
+      await onSaveSiteSettings(buildSettingsPayload({ duesPackageMeta: nextMeta }));
+      if (!active && editingPkgKey === pkg.value) setEditingPkgKey(null);
+    } finally {
+      setSavingPkg(false);
+    }
+  };
+
+  const handleSaveChannel = async () => {
+    if (!onSaveSiteSettings || channelSaveBusy) return;
+    const cleanNum = draftChannelNumber.trim();
+    const cleanHolder = draftChannelHolder.trim() || siteSettings.bankAccountName;
+    if (!cleanNum) {
+      setChannelEditorError('Nomor tujuan / NMID tidak boleh kosong.');
+      return;
+    }
+    setChannelEditorError('');
+    setChannelSaveBusy(true);
+    try {
+      const nextConfigs: Partial<Record<PaymentMethod, PaymentChannelConfigItem>> = {
+        ...(siteSettings.paymentChannelConfigs || {}),
+        [payMethod]: {
+          accountNumber: cleanNum.slice(0, 60),
+          accountName: cleanHolder.slice(0, 80),
+          active: true,
+        },
+      };
+      const overrides: Partial<Omit<SiteSettings, 'visibility' | 'updatedByName' | 'updatedAt'>> = {
+        paymentChannelConfigs: nextConfigs,
+      };
+      if (payMethod === 'QRIS') {
+        overrides.qrisNmid = cleanNum.slice(0, 60);
+        overrides.qrisImageUrl = draftQrisUrl.trim();
+        overrides.bankAccountName = cleanHolder.slice(0, 80);
+      } else if (payMethod === 'VA BRI') {
+        overrides.vaBri = cleanNum.slice(0, 40);
+      } else if (payMethod === 'VA BCA') {
+        overrides.vaBca = cleanNum.slice(0, 40);
+      }
+      const ok = await onSaveSiteSettings(buildSettingsPayload(overrides));
+      if (ok) setShowChannelEditor(false);
+    } finally {
+      setChannelSaveBusy(false);
+    }
+  };
+
+  const handleToggleChannelActive = async (method: PaymentMethod, active: boolean) => {
+    if (!onSaveSiteSettings || channelSaveBusy) return;
+    if (!active && activePaymentChannels.length <= 1) return;
+    const target = paymentChannels.find((c) => c.method === method);
+    if (!target) return;
+    setChannelSaveBusy(true);
+    try {
+      const nextConfigs: Partial<Record<PaymentMethod, PaymentChannelConfigItem>> = {
+        ...(siteSettings.paymentChannelConfigs || {}),
+        [method]: {
+          accountNumber: target.accountNumber,
+          accountName: target.accountName,
+          active,
+        },
+      };
+      await onSaveSiteSettings(buildSettingsPayload({ paymentChannelConfigs: nextConfigs }));
+      if (!active && method === payMethod) setShowChannelEditor(false);
+    } finally {
+      setChannelSaveBusy(false);
     }
   };
 
@@ -482,12 +674,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
     }
   };
 
-  const virtualAccountNumber =
-    payMethod === 'VA BRI'
-      ? siteSettings.vaBri || '888320001928374'
-      : payMethod === 'VA BCA'
-        ? siteSettings.vaBca || '390320001928374'
-        : siteSettings.rtWhatsapp || rtWhatsapp;
+  const virtualAccountNumber = activeChannel?.accountNumber || siteSettings.rtWhatsapp || rtWhatsapp;
 
   return (
     <div className="space-y-8">
@@ -591,28 +778,129 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
 
           <form onSubmit={handlePaySubmit} className="space-y-4">
             <div className="space-y-2">
-              {duesPackages.map((pkg) => (
-                <button
-                  key={pkg.value}
-                  type="button"
-                  onClick={() => setPayCategory(pkg.value)}
-                  className={`w-full text-left p-3.5 rounded-lg border transition-colors flex items-center justify-between gap-3 ${
-                    payCategory === pkg.value
-                      ? 'border-emerald-600 bg-emerald-50/70 dark:bg-emerald-950/30'
-                      : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40'
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      {pkg.label}
+              {activeDuesPackages.map((pkg) => (
+                <div key={pkg.value} className="space-y-2">
+                  <div
+                    className={`w-full rounded-lg border transition-colors flex items-center justify-between gap-2 p-3 ${
+                      payCategory === pkg.value
+                        ? 'border-emerald-600 bg-emerald-50/70 dark:bg-emerald-950/30'
+                        : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setPayCategory(pkg.value)}
+                      className="flex-1 min-w-0 text-left flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                          {pkg.label}
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{pkg.desc}</div>
+                      </div>
+                      <div className="text-sm font-bold font-mono-num text-emerald-700 dark:text-emerald-400 whitespace-nowrap shrink-0">
+                        {formatRupiah(pkg.amount)}
+                      </div>
+                    </button>
+                    {isSuperAdmin && onSaveSiteSettings && (
+                      <div className="flex items-center gap-0.5 pl-1 border-l border-slate-200 dark:border-slate-700 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            editingPkgKey === pkg.value ? setEditingPkgKey(null) : startEditPackage(pkg)
+                          }
+                          title={`Edit paket ${pkg.label}`}
+                          className="p-1.5 rounded-md text-slate-500 hover:text-emerald-700 hover:bg-emerald-100/70 dark:text-slate-400 dark:hover:text-emerald-300 dark:hover:bg-emerald-950/50"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        {activeDuesPackages.length > 1 && (
+                          <button
+                            type="button"
+                            disabled={savingPkg}
+                            onClick={() => handleTogglePackageActive(pkg, false)}
+                            title={`Hapus paket ${pkg.label}`}
+                            className="p-1.5 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/50 disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {isSuperAdmin && editingPkgKey === pkg.value && (
+                    <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-emerald-300 dark:border-emerald-800 space-y-2.5">
+                      <div className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
+                        Edit Paket Iuran (Real-Time)
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={draftPkgLabel}
+                          maxLength={60}
+                          onChange={(e) => setDraftPkgLabel(e.target.value)}
+                          placeholder="Nama paket iuran"
+                          className="h-8 px-2.5 text-xs rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                        />
+                        <input
+                          type="number"
+                          min={1000}
+                          value={draftPkgAmount}
+                          onChange={(e) => setDraftPkgAmount(e.target.value)}
+                          placeholder="Nominal (Rp)"
+                          className="h-8 px-2.5 text-xs font-mono-num rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                        />
+                      </div>
+                      <input
+                        type="text"
+                        value={draftPkgDesc}
+                        maxLength={120}
+                        onChange={(e) => setDraftPkgDesc(e.target.value)}
+                        placeholder="Keterangan singkat paket"
+                        className="w-full h-8 px-2.5 text-xs rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                      />
+                      {pkgError && <p className="text-[11px] text-red-600">{pkgError}</p>}
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          disabled={savingPkg}
+                          onClick={() => setEditingPkgKey(null)}
+                          className="h-7 px-3 text-xs rounded-md border border-slate-200 dark:border-slate-700"
+                        >
+                          Batal
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingPkg}
+                          onClick={handleSavePackage}
+                          className="h-7 px-3 text-xs font-semibold rounded-md bg-[#064E3B] text-white hover:bg-[#065F46] disabled:opacity-60"
+                        >
+                          {savingPkg ? 'Menyimpan...' : 'Simpan Paket'}
+                        </button>
+                      </div>
                     </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{pkg.desc}</div>
-                  </div>
-                  <div className="text-sm font-bold font-mono-num text-emerald-700 dark:text-emerald-400 whitespace-nowrap shrink-0">
-                    {formatRupiah(pkg.amount)}
-                  </div>
-                </button>
+                  )}
+                </div>
               ))}
+
+              {isSuperAdmin && onSaveSiteSettings && hiddenDuesPackages.length > 0 && (
+                <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-dashed border-slate-300 dark:border-slate-700 flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="text-slate-500 dark:text-slate-400">Paket terhapus:</span>
+                  {hiddenDuesPackages.map((hp) => (
+                    <button
+                      key={hp.value}
+                      type="button"
+                      disabled={savingPkg}
+                      onClick={() => handleTogglePackageActive(hp, true)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 font-medium"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Pulihkan {hp.label}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -637,9 +925,9 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                   onChange={(e) => setPayMethod(e.target.value as PaymentMethod)}
                   className="w-full h-9 px-3 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100"
                 >
-                  {METHODS.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
+                  {activePaymentChannels.map((c) => (
+                    <option key={c.method} value={c.method}>
+                      {c.method}
                     </option>
                   ))}
                 </select>
@@ -653,20 +941,38 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                     {payMethod === 'QRIS' ? 'QRIS Resmi Kas RT 32' : `Tujuan ${payMethod}`}
                   </div>
                   <div className="text-sm font-mono-num font-bold text-slate-900 dark:text-slate-100 break-all">
-                    {payMethod === 'QRIS' ? `NMID: ${siteSettings.qrisNmid || 'ID102003200032'}` : virtualAccountNumber}
+                    {payMethod === 'QRIS'
+                      ? `NMID: ${activeChannel?.accountNumber || siteSettings.qrisNmid || 'ID102003200032'}`
+                      : virtualAccountNumber}
                   </div>
                   <div className="text-xs text-slate-500 dark:text-slate-400">
-                    Atas nama: <span className="font-medium text-slate-700 dark:text-slate-200">{siteSettings.bankAccountName}</span>
+                    Atas nama:{' '}
+                    <span className="font-medium text-slate-700 dark:text-slate-200">
+                      {activeChannel?.accountName || siteSettings.bankAccountName}
+                    </span>
                   </div>
-                  {payMethod === 'QRIS' && isSuperAdmin && onSaveSiteSettings && (
-                    <button
-                      type="button"
-                      onClick={() => setShowQrisEditor((v) => !v)}
-                      className="inline-flex items-center gap-1 pt-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
-                    >
-                      <ImagePlus className="w-3.5 h-3.5 shrink-0" />
-                      <span>{showQrisEditor ? 'Tutup Editor QRIS' : siteSettings.qrisImageUrl ? 'Ubah Gambar QRIS' : 'Upload Gambar QRIS'}</span>
-                    </button>
+                  {isSuperAdmin && onSaveSiteSettings && (
+                    <div className="flex flex-wrap items-center gap-3 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setShowChannelEditor((v) => !v)}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
+                      >
+                        <Pencil className="w-3 h-3 shrink-0" />
+                        <span>{showChannelEditor ? 'Tutup Editor Kanal' : `Edit Kanal ${payMethod}`}</span>
+                      </button>
+                      {activePaymentChannels.length > 1 && (
+                        <button
+                          type="button"
+                          disabled={channelSaveBusy}
+                          onClick={() => handleToggleChannelActive(payMethod, false)}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 dark:text-red-400 hover:underline disabled:opacity-50"
+                        >
+                          <Trash2 className="w-3 h-3 shrink-0" />
+                          <span>Hapus Kanal {payMethod}</span>
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
                 {payMethod === 'QRIS' ? (
@@ -709,77 +1015,108 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                 )}
               </div>
 
-              {payMethod === 'QRIS' && isSuperAdmin && showQrisEditor && onSaveSiteSettings && (
+              {isSuperAdmin && showChannelEditor && onSaveSiteSettings && (
                 <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
-                      Pengaturan Gambar QRIS Real-Time (Super Admin)
+                      Edit Kanal Pembayaran {payMethod} (Real-Time)
                     </span>
-                    {draftQrisUrl && (
+                    {payMethod === 'QRIS' && draftQrisUrl && (
                       <button
                         type="button"
                         onClick={() => setDraftQrisUrl('')}
                         className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-red-600"
                       >
                         <RotateCcw className="w-3 h-3" />
-                        <span>Hapus Gambar</span>
+                        <span>Hapus Gambar QRIS</span>
                       </button>
                     )}
                   </div>
-                  {qrisEditorError && (
-                    <p className="text-[11px] text-red-600 dark:text-red-400">{qrisEditorError}</p>
+                  {channelEditorError && (
+                    <p className="text-[11px] text-red-600 dark:text-red-400">{channelEditorError}</p>
                   )}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <label className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] cursor-pointer whitespace-nowrap">
-                      <ImagePlus className="w-3.5 h-3.5 shrink-0" />
-                      <span>{qrisUploadBusy ? 'Mengompres...' : 'Pilih Foto QRIS'}</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={handleQuickQrisUpload}
-                        className="sr-only"
-                      />
-                    </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <input
                       type="text"
-                      value={draftQrisNmid}
-                      onChange={(e) => setDraftQrisNmid(e.target.value)}
-                      placeholder="NMID QRIS"
-                      className="flex-1 min-w-[140px] h-8 px-2.5 text-xs font-mono-num rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                      value={draftChannelNumber}
+                      onChange={(e) => setDraftChannelNumber(e.target.value)}
+                      placeholder={payMethod === 'QRIS' ? 'NMID QRIS' : `Nomor ${payMethod}`}
+                      className="h-8 px-2.5 text-xs font-mono-num rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                    />
+                    <input
+                      type="text"
+                      value={draftChannelHolder}
+                      onChange={(e) => setDraftChannelHolder(e.target.value)}
+                      placeholder="Atas Nama Rekening / Akun"
+                      className="h-8 px-2.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
                     />
                   </div>
-                  <input
-                    type="text"
-                    value={draftQrisUrl}
-                    onChange={(e) => setDraftQrisUrl(e.target.value)}
-                    placeholder="Atau tempel URL gambar QRIS (https://...)"
-                    className="w-full h-8 px-2.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
-                  />
-                  {draftQrisUrl && (
-                    <img
-                      src={draftQrisUrl}
-                      alt="Pratinjau QRIS baru"
-                      referrerPolicy="no-referrer"
-                      className="w-24 h-24 rounded-lg object-contain bg-white p-1 border border-slate-200"
-                    />
+                  {payMethod === 'QRIS' && (
+                    <>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] cursor-pointer whitespace-nowrap">
+                          <ImagePlus className="w-3.5 h-3.5 shrink-0" />
+                          <span>{qrisUploadBusy ? 'Mengompres...' : 'Pilih Foto QRIS'}</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={handleQuickQrisUpload}
+                            className="sr-only"
+                          />
+                        </label>
+                        <input
+                          type="text"
+                          value={draftQrisUrl}
+                          onChange={(e) => setDraftQrisUrl(e.target.value)}
+                          placeholder="Atau tempel URL gambar QRIS (https://...)"
+                          className="flex-1 min-w-[140px] h-8 px-2.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                        />
+                      </div>
+                      {draftQrisUrl && (
+                        <img
+                          src={draftQrisUrl}
+                          alt="Pratinjau QRIS baru"
+                          referrerPolicy="no-referrer"
+                          className="w-24 h-24 rounded-lg object-contain bg-white p-1 border border-slate-200"
+                        />
+                      )}
+                    </>
                   )}
                   <div className="flex justify-end gap-2">
                     <button
                       type="button"
-                      onClick={() => setShowQrisEditor(false)}
+                      onClick={() => setShowChannelEditor(false)}
                       className="h-8 px-3 text-xs rounded-lg border border-slate-200 dark:border-slate-700"
                     >
                       Batal
                     </button>
                     <button
                       type="button"
-                      disabled={qrisSaveBusy || qrisUploadBusy}
-                      onClick={handleSaveQuickQris}
+                      disabled={channelSaveBusy || qrisUploadBusy}
+                      onClick={handleSaveChannel}
                       className="h-8 px-3.5 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-60"
                     >
-                      {qrisSaveBusy ? 'Menyimpan...' : 'Simpan QRIS Real-Time'}
+                      {channelSaveBusy ? 'Menyimpan...' : `Simpan Kanal ${payMethod}`}
                     </button>
                   </div>
+                </div>
+              )}
+
+              {isSuperAdmin && onSaveSiteSettings && hiddenPaymentChannels.length > 0 && (
+                <div className="pt-2.5 border-t border-dashed border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="text-slate-500 dark:text-slate-400">Kanal terhapus:</span>
+                  {hiddenPaymentChannels.map((hc) => (
+                    <button
+                      key={hc.method}
+                      type="button"
+                      disabled={channelSaveBusy}
+                      onClick={() => handleToggleChannelActive(hc.method, true)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 font-medium"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Aktifkan {hc.method}</span>
+                    </button>
+                  ))}
                 </div>
               )}
             </div>
