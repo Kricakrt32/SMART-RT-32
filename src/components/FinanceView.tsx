@@ -53,6 +53,7 @@ import {
   parseQrisPayload,
 } from '../utils/qris';
 import { FinanceCharts } from './FinanceCharts';
+import { MonthYearPicker } from './MonthYearPicker';
 
 interface FinanceViewProps {
   isAdmin: boolean;
@@ -854,12 +855,13 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <input
-            type="month"
-            aria-label="Pilih bulan laporan keuangan"
+          <MonthYearPicker
             value={selectedMonth}
-            onChange={(e) => setSelectedMonth(e.target.value)}
-            className="h-9 px-3 text-xs font-mono-num rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100"
+            onChange={setSelectedMonth}
+            availableYears={transactions
+              .map((t) => Number((t.month || '').split('-')[0]))
+              .filter((y) => Number.isFinite(y))}
+            ariaLabel="Pilih bulan dan tahun laporan keuangan"
           />
           <button
             type="button"
