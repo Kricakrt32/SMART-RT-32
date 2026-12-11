@@ -117,7 +117,16 @@ interface FinanceViewProps {
   onExportSummaryPDF?: (monthKey: string) => void;
 }
 
-const METHODS: PaymentMethod[] = ['QRIS', 'VA BRI', 'VA BCA', 'GoPay', 'OVO', 'Transfer Bank'];
+const METHODS: PaymentMethod[] = ['Transfer Bank', 'GoPay', 'OVO', 'QRIS', 'VA BRI', 'VA BCA'];
+
+const METHOD_DISPLAY_LABEL: Record<PaymentMethod, string> = {
+  'Transfer Bank': 'Transfer Bank / No. ATM Bendahara',
+  GoPay: 'GoPay',
+  OVO: 'OVO',
+  QRIS: 'QRIS',
+  'VA BRI': 'VA BRI',
+  'VA BCA': 'VA BCA',
+};
 
 const STATUS_LABEL: Record<string, string> = {
   pending: 'Menunggu Verifikasi',
@@ -149,7 +158,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
 }) => {
   const [selectedMonth, setSelectedMonth] = useState(getCurrentMonthKey());
   const [payCategory, setPayCategory] = useState<DuesCategory>('paket_lengkap');
-  const [payMethod, setPayMethod] = useState<PaymentMethod>('QRIS');
+  const [payMethod, setPayMethod] = useState<PaymentMethod>('Transfer Bank');
   const [payMonth, setPayMonth] = useState(getCurrentMonthKey());
   const [payNote, setPayNote] = useState('');
   const [proofImageUrl, setProofImageUrl] = useState('');
@@ -280,7 +289,11 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
       const cfg = cfgs[method];
       let accountNumber = cfg?.accountNumber?.trim() || siteSettings.rtWhatsapp || rtWhatsapp;
       let bankName = cfg?.bankName?.trim() || '';
-      if (method === 'QRIS') {
+      if (method === 'Transfer Bank') {
+        accountNumber =
+          cfg?.accountNumber?.trim() || siteSettings.vaBri || siteSettings.vaBca || siteSettings.rtWhatsapp || rtWhatsapp;
+        bankName = bankName || 'Bank Bendahara RT 32';
+      } else if (method === 'QRIS') {
         accountNumber = siteSettings.qrisNmid || cfg?.accountNumber?.trim() || 'ID102003200032';
         bankName = bankName || 'Semua Bank & E-Wallet (Standar BI)';
       } else if (method === 'VA BRI') {
@@ -289,9 +302,10 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
       } else if (method === 'VA BCA') {
         accountNumber = siteSettings.vaBca || cfg?.accountNumber?.trim() || '390320001928374';
         bankName = bankName || 'Bank BCA';
-      } else if (method === 'Transfer Bank') {
-        bankName = bankName || 'Semua Bank (Mandiri / BNI / BRI / BCA / BSI)';
       }
+      // Hanya Transfer Bank (No. ATM / Rekening Bendahara) aktif secara default;
+      // QRIS, VA BRI, VA BCA, GoPay, OVO nonaktif kecuali diaktifkan khusus oleh Super Admin.
+      const isDefaultActive = method === 'Transfer Bank' ? cfg?.active !== false : cfg?.active === true;
       return {
         method,
         accountNumber,
@@ -299,7 +313,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
         bankName,
         qrisPayload: cfg?.qrisPayload?.trim() || '',
         qrisDynamicAmount: cfg?.qrisDynamicAmount !== false,
-        active: cfg?.active !== false,
+        active: isDefaultActive,
       };
     });
   }, [siteSettings, rtWhatsapp]);
@@ -923,7 +937,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
               Pembayaran Iuran Warga Digital
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Pilih paket iuran dan kanal pembayaran otomatis
+              Pilih paket iuran dan transfer langsung via nomor ATM / rekening bank Bendahara RT 32
             </p>
           </div>
 
@@ -1069,23 +1083,33 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
               </div>
               <div className="min-w-0">
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Metode Digital
+                  Metode Pembayaran
                 </label>
-                <select
-                  value={payMethod}
-                  onChange={(e) => setPayMethod(e.target.value as PaymentMethod)}
-                  className="w-full h-9 px-3 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100"
-                >
-                  {activePaymentChannels.map((c) => (
-                    <option key={c.method} value={c.method}>
-                      {c.method === 'QRIS'
-                        ? 'QRIS (Semua Bank & E-Wallet)'
-                        : c.method === 'Transfer Bank' && c.bankName
-                          ? `Transfer Bank · ${c.bankName}`
-                          : c.method}
-                    </option>
-                  ))}
-                </select>
+                {activePaymentChannels.length === 1 ? (
+                  <div className="w-full h-9 px-3 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 flex items-center font-medium truncate">
+                    {activeChannel?.method === 'Transfer Bank'
+                      ? 'Transfer Bank / No. ATM Bendahara'
+                      : METHOD_DISPLAY_LABEL[activeChannel.method]}
+                  </div>
+                ) : (
+                  <select
+                    value={payMethod}
+                    onChange={(e) => setPayMethod(e.target.value as PaymentMethod)}
+                    className="w-full h-9 px-3 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100"
+                  >
+                    {activePaymentChannels.map((c) => (
+                      <option key={c.method} value={c.method}>
+                        {c.method === 'Transfer Bank'
+                          ? c.bankName
+                            ? `Transfer Bank · ${c.bankName}`
+                            : 'Transfer Bank / No. ATM Bendahara'
+                          : c.method === 'QRIS'
+                            ? 'QRIS (Semua Bank & E-Wallet)'
+                            : c.method}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
             </div>
 
@@ -1095,23 +1119,30 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                   <div className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
                     {payMethod === 'QRIS'
                       ? 'QRIS Nasional · Bisa Scan dari Semua Bank & E-Wallet'
-                      : activeChannel?.bankName
-                        ? `Tujuan ${payMethod} (${activeChannel.bankName})`
-                        : `Tujuan ${payMethod}`}
+                      : payMethod === 'Transfer Bank'
+                        ? `Transfer ke Nomor ATM / Bank Bendahara · ${activeChannel?.bankName || 'Bank Bendahara RT 32'}`
+                        : activeChannel?.bankName
+                          ? `Tujuan ${payMethod} (${activeChannel.bankName})`
+                          : `Tujuan ${payMethod}`}
                   </div>
-                  <div className="text-sm font-mono-num font-bold text-slate-900 dark:text-slate-100 break-all">
+                  <div className="text-base font-mono-num font-bold text-slate-900 dark:text-slate-100 break-all">
                     {payMethod === 'QRIS'
                       ? `NMID: ${parsedQris.nmid || activeChannel?.accountNumber || siteSettings.qrisNmid || 'ID102003200032'}`
                       : virtualAccountNumber}
                   </div>
                   <div className="text-xs text-slate-500 dark:text-slate-400">
                     Atas nama:{' '}
-                    <span className="font-medium text-slate-700 dark:text-slate-200">
+                    <span className="font-semibold text-slate-800 dark:text-slate-200">
                       {payMethod === 'QRIS'
                         ? parsedQris.merchantName || activeChannel?.accountName || siteSettings.bankAccountName
                         : activeChannel?.accountName || siteSettings.bankAccountName}
                     </span>
                   </div>
+                  {payMethod === 'Transfer Bank' && (
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed pt-0.5">
+                      Transfer langsung via ATM, M-Banking, atau Internet Banking ke nomor rekening / ATM Bendahara di atas, lalu unggah bukti transfer.
+                    </div>
+                  )}
                   {payMethod === 'QRIS' && (
                     <div className="pt-1 space-y-1.5">
                       <div className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
@@ -1140,7 +1171,13 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                         className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
                       >
                         <Pencil className="w-3 h-3 shrink-0" />
-                        <span>{showChannelEditor ? 'Tutup Editor Kanal' : `Edit Kanal ${payMethod}`}</span>
+                        <span>
+                          {showChannelEditor
+                            ? 'Tutup Editor Rekening'
+                            : payMethod === 'Transfer Bank'
+                              ? 'Edit No. ATM / Bank Bendahara'
+                              : `Edit Kanal ${payMethod}`}
+                        </span>
                       </button>
                       {activePaymentChannels.length > 1 && (
                         <button
@@ -1194,7 +1231,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                     className="inline-flex items-center justify-center gap-1.5 h-9 px-3 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 whitespace-nowrap shrink-0 leading-none"
                   >
                     <Copy className="w-3.5 h-3.5 shrink-0" />
-                    <span>{copiedCode ? 'Tersalin' : 'Salin'}</span>
+                    <span>{copiedCode ? 'Tersalin' : 'Salin No. Rek'}</span>
                   </button>
                 )}
               </div>
@@ -1203,7 +1240,9 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                 <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
-                      Edit Kanal Pembayaran {payMethod} (Real-Time)
+                      {payMethod === 'Transfer Bank'
+                        ? 'Edit Nomor ATM / Rekening Bank Bendahara (Real-Time)'
+                        : `Edit Kanal Pembayaran ${payMethod} (Real-Time)`}
                     </span>
                     {payMethod === 'QRIS' && (draftQrisUrl || draftQrisPayload) && (
                       <button
@@ -1231,14 +1270,20 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                       type="text"
                       value={draftChannelNumber}
                       onChange={(e) => setDraftChannelNumber(e.target.value)}
-                      placeholder={payMethod === 'QRIS' ? 'NMID QRIS' : `Nomor ${payMethod}`}
+                      placeholder={
+                        payMethod === 'QRIS'
+                          ? 'NMID QRIS'
+                          : payMethod === 'Transfer Bank'
+                            ? 'Nomor Rekening / No. ATM Bendahara'
+                            : `Nomor ${payMethod}`
+                      }
                       className="h-8 px-2.5 text-xs font-mono-num rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
                     />
                     <input
                       type="text"
                       value={draftChannelHolder}
                       onChange={(e) => setDraftChannelHolder(e.target.value)}
-                      placeholder="Atas Nama Rekening / Merchant"
+                      placeholder="Atas Nama Bendahara / Pemilik Rekening"
                       className="h-8 px-2.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
                     />
                   </div>
@@ -1247,7 +1292,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                       type="text"
                       value={draftChannelBankName}
                       onChange={(e) => setDraftChannelBankName(e.target.value)}
-                      placeholder="Nama Bank / Penyedia (mis. Bank Mandiri / BNI / BRI / BCA / BSI)"
+                      placeholder="Nama Bank Bendahara (mis. Bank BRI / Bank BCA / Bank Mandiri / BNI / BSI)"
                       className="w-full h-8 px-2.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
                     />
                   )}
@@ -1325,7 +1370,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
 
               {isSuperAdmin && onSaveSiteSettings && hiddenPaymentChannels.length > 0 && (
                 <div className="pt-2.5 border-t border-dashed border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-1.5 text-[11px]">
-                  <span className="text-slate-500 dark:text-slate-400">Kanal terhapus:</span>
+                  <span className="text-slate-500 dark:text-slate-400">Opsi tambahan (opsional):</span>
                   {hiddenPaymentChannels.map((hc) => (
                     <button
                       key={hc.method}
@@ -1346,7 +1391,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
             <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Bukti Transfer / Screenshot QRIS (Disarankan)
+                  Bukti Transfer ATM / M-Banking (Disarankan)
                 </span>
                 {proofImageUrl && (
                   <button
@@ -1750,7 +1795,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                         </div>
                       </td>
                       <td className="py-3 px-3 align-middle text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                        <span className="font-mono-num">{pay.month}</span> · {pay.method}
+                        <span className="font-mono-num">{pay.month}</span> · {METHOD_DISPLAY_LABEL[pay.method] || pay.method}
                       </td>
                       <td className="py-3 px-3 align-middle text-right font-mono-num font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
                         {formatRupiah(pay.amount)}
@@ -2103,7 +2148,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                   >
                     {METHODS.map((m) => (
                       <option key={m} value={m}>
-                        {m}
+                        {METHOD_DISPLAY_LABEL[m]}
                       </option>
                     ))}
                   </select>

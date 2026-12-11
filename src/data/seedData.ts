@@ -27,9 +27,9 @@ export const INITIAL_ANNOUNCEMENTS: Omit<Announcement, 'createdAt' | 'updatedAt'
   {
     id: 'ann_iuran_digital',
     visibility: 'rt32_public',
-    title: 'Pembayaran Iuran Bulanan Kini Mendukung QRIS & Virtual Account',
+    title: 'Pembayaran Iuran Bulanan Via Transfer Bank / No. ATM Bendahara',
     content:
-      'Warga dapat melunasi iuran keamanan, kebersihan, dan kas sosial langsung melalui menu Keuangan. Bukti otomatis tercatat dan laporan kas dapat dipantau secara real-time.',
+      'Warga dapat melunasi iuran keamanan, kebersihan, dan kas sosial melalui transfer langsung ke rekening bank / nomor ATM Bendahara RT 32 di menu Keuangan. Bukti otomatis tercatat dan laporan kas dapat dipantau secara real-time.',
     priority: 'umum',
     whatsappDispatched: true,
     pushDispatched: true,
@@ -208,7 +208,7 @@ export const DEFAULT_SITE_SETTINGS = {
   portalTagline: 'WEB SMART RT 32 · Portal Resmi Rukun Tetangga 32',
   heroTitle: 'Tata Kelola Warga Modern, Kas Transparan, dan Keamanan Terintegrasi',
   heroSubtitle:
-    'Ekosistem digital terpadu untuk pembayaran iuran QRIS & Virtual Account, laporan keuangan real-time berstandar audit, pengaduan berintegrasi WhatsApp, tombol panik 24 jam, kependudukan real-time, musyawarah warga, dan buku tamu digital.',
+    'Ekosistem digital terpadu untuk pembayaran iuran via transfer bank / nomor ATM Bendahara, laporan keuangan real-time berstandar audit, pengaduan berintegrasi WhatsApp, tombol panik 24 jam, kependudukan real-time, musyawarah warga, dan buku tamu digital.',
   heroImageUrl: '',
   heroImageCaption: 'Sinkronisasi real-time kas RT, kependudukan, pengaduan, dan pencadangan cloud otomatis',
   logoUrl: '',
@@ -217,12 +217,20 @@ export const DEFAULT_SITE_SETTINGS = {
   qrisImageUrl: '',
   vaBri: '888320001928374',
   vaBca: '390320001928374',
-  bankAccountName: 'Kas Resmi RT 32',
+  bankAccountName: 'Bendahara RT 32',
   duesRates: {
     paket_lengkap: 100000,
     keamanan: 50000,
     kebersihan: 35000,
     kas_sosial: 25000,
+  },
+  paymentChannelConfigs: {
+    'Transfer Bank': {
+      accountNumber: '888320001928374',
+      accountName: 'Bendahara RT 32',
+      bankName: 'Bank Bendahara RT 32',
+      active: true,
+    },
   },
   updatedByName: 'Super Admin RT 32',
 };
