@@ -4,6 +4,8 @@ import {
   BellRing,
   Calendar,
   Camera,
+  Check,
+  Copy,
   ImagePlus,
   MapPin,
   MessageCircle,
@@ -17,6 +19,7 @@ import {
   Trash2,
   Users,
   Wallet,
+  X,
 } from 'lucide-react';
 import type {
   ActivityCategory,
@@ -29,6 +32,7 @@ import type {
   NavTab,
   PanicAlert,
   PopulationStats,
+  ResidentRecord,
   SiteSettings,
 } from '../types';
 import { buildWhatsAppLink, formatDateTimeID, formatRupiah } from '../utils/format';
@@ -42,11 +46,13 @@ interface HomeViewProps {
   isSuperAdmin: boolean;
   isSignedIn: boolean;
   siteSettings: SiteSettings;
+  rtWhatsapp: string;
   populationStats: PopulationStats;
   netCashBalance: number;
   announcements: Announcement[];
   activities: ActivityEvent[];
   contacts: EmergencyContact[];
+  residents?: ResidentRecord[];
   activePanicAlerts: PanicAlert[];
   openComplaintsCount: number;
   activePollsCount: number;
@@ -138,11 +144,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
   isAdmin,
   isSuperAdmin,
   siteSettings,
+  rtWhatsapp,
   populationStats,
   netCashBalance,
   announcements,
   activities,
   contacts,
+  residents = [],
   activePanicAlerts,
   openComplaintsCount,
   activePollsCount,
@@ -172,6 +180,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [annContent, setAnnContent] = useState('');
   const [annPriority, setAnnPriority] = useState<AnnouncementPriority>('penting');
   const [annWa, setAnnWa] = useState(true);
+  const [annWaTarget, setAnnWaTarget] = useState('');
+  const [lastPublishedWa, setLastPublishedWa] = useState<{
+    title: string;
+    targetPhone: string;
+    text: string;
+    url: string;
+  } | null>(null);
+  const [copiedWaKey, setCopiedWaKey] = useState<string | null>(null);
+  const [sentWaTargets, setSentWaTargets] = useState<Record<string, boolean>>({});
+  const [activeWaChooserId, setActiveWaChooserId] = useState<string | null>(null);
+  const [cardWaTargets, setCardWaTargets] = useState<Record<string, string>>({});
   const [busyAnn, setBusyAnn] = useState(false);
 
   const [showActForm, setShowActForm] = useState(false);
@@ -247,6 +266,58 @@ export const HomeView: React.FC<HomeViewProps> = ({
     (c) => contactFilter === 'all' || c.category === contactFilter,
   );
 
+  const buildAnnouncementWaMessage = (
+    title: string,
+    content: string,
+    priority: AnnouncementPriority,
+  ) => {
+    const tag =
+      priority === 'penting'
+        ? 'PENGUMUMAN PENTING'
+        : priority === 'kegiatan'
+          ? 'INFO KEGIATAN'
+          : 'PENGUMUMAN RESMI';
+    return `*${tag} ${siteSettings.portalName}*\n*${title.trim()}*\n\n${content.trim()}\n\n— Pengurus RT 32`;
+  };
+
+  const waDirectoryOptions = React.useMemo(() => {
+    const items: { label: string; phone: string }[] = [];
+    const seen = new Set<string>();
+    const pushOpt = (label: string, phone: string) => {
+      const clean = phone.trim();
+      if (!clean) return;
+      const digits = clean.replace(/\D/g, '');
+      if (!digits || seen.has(digits)) return;
+      seen.add(digits);
+      items.push({ label, phone: clean });
+    };
+    if (rtWhatsapp) pushOpt(`Nomor WA RT / Pengurus (${rtWhatsapp})`, rtWhatsapp);
+    contacts.forEach((c) => {
+      const num = c.whatsapp || c.phone;
+      if (num && num.replace(/\D/g, '').length >= 7) {
+        pushOpt(`${c.name} · ${c.role} (${num})`, num);
+      }
+    });
+    residents.forEach((r) => {
+      if (r.phone && r.phone.replace(/\D/g, '').length >= 7) {
+        pushOpt(`${r.fullName} · ${r.houseBlock} (${r.phone})`, r.phone);
+      }
+    });
+    return items;
+  }, [rtWhatsapp, contacts, residents]);
+
+  const handleCopyWaMessage = async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedWaKey(key);
+      setTimeout(() => {
+        setCopiedWaKey((prev) => (prev === key ? null : prev));
+      }, 2000);
+    } catch {
+      // Ignore clipboard failures in restricted browser frames
+    }
+  };
+
   const startEditAnnouncement = (ann: Announcement) => {
     setEditingAnnId(ann.id);
     setAnnTitle(ann.title);
@@ -262,6 +333,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     setAnnContent('');
     setAnnPriority('penting');
     setAnnWa(true);
+    setAnnWaTarget('');
     setShowAnnForm(false);
   };
 
@@ -278,7 +350,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
       const ok = editingAnnId
         ? await onUpdateAnnouncement(editingAnnId, payload)
         : await onCreateAnnouncement(payload);
-      if (ok) resetAnnForm();
+      if (ok) {
+        if (annWa) {
+          const waText = buildAnnouncementWaMessage(annTitle, annContent, annPriority);
+          const cleanTarget = annWaTarget.trim();
+          setSentWaTargets({});
+          setLastPublishedWa({
+            title: annTitle.trim(),
+            targetPhone: cleanTarget,
+            text: waText,
+            url: buildWhatsAppLink(cleanTarget, waText),
+          });
+        }
+        resetAnnForm();
+      }
     } finally {
       setBusyAnn(false);
     }
@@ -967,48 +1052,195 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 placeholder="Isi pengumuman lengkap untuk seluruh warga RT 32..."
                 className="w-full px-3 py-2 text-sm rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100"
               />
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-3">
-                  <select
-                    value={annPriority}
-                    onChange={(e) => setAnnPriority(e.target.value as AnnouncementPriority)}
-                    className="h-9 px-3 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200"
-                  >
-                    <option value="penting">Penting (Push Instan)</option>
-                    <option value="kegiatan">Info Kegiatan</option>
-                    <option value="umum">Umum</option>
-                  </select>
-                  <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300">
-                    <input
-                      type="checkbox"
-                      checked={annWa}
-                      onChange={(e) => setAnnWa(e.target.checked)}
-                      className="rounded border-slate-300 text-emerald-700"
-                    />
-                    Siapkan siaran WhatsApp
-                  </label>
-                </div>
-                <div className="flex items-center gap-2">
-                  {editingAnnId && (
-                    <button
-                      type="button"
-                      onClick={resetAnnForm}
-                      className="h-9 px-3 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <select
+                      value={annPriority}
+                      onChange={(e) => setAnnPriority(e.target.value as AnnouncementPriority)}
+                      className="h-9 px-3 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200"
                     >
-                      Batal
+                      <option value="penting">Penting (Push Instan)</option>
+                      <option value="kegiatan">Info Kegiatan</option>
+                      <option value="umum">Umum</option>
+                    </select>
+                    <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={annWa}
+                        onChange={(e) => setAnnWa(e.target.checked)}
+                        className="rounded border-slate-300 text-emerald-700"
+                      />
+                      Kirim notifikasi ke WhatsApp
+                    </label>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {editingAnnId && (
+                      <button
+                        type="button"
+                        onClick={resetAnnForm}
+                        className="h-9 px-3 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                      >
+                        Batal
+                      </button>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={busyAnn}
+                      className="inline-flex items-center justify-center gap-1.5 h-9 px-4 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] disabled:opacity-60 whitespace-nowrap leading-none"
+                    >
+                      <Send className="w-3.5 h-3.5 shrink-0" />
+                      <span>{busyAnn ? 'Menyimpan...' : editingAnnId ? 'Simpan Perubahan' : 'Terbitkan'}</span>
                     </button>
-                  )}
-                  <button
-                    type="submit"
-                    disabled={busyAnn}
-                    className="inline-flex items-center justify-center gap-1.5 h-9 px-4 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] disabled:opacity-60 whitespace-nowrap leading-none"
-                  >
-                    <Send className="w-3.5 h-3.5 shrink-0" />
-                    <span>{busyAnn ? 'Menyimpan...' : editingAnnId ? 'Simpan Perubahan' : 'Terbitkan'}</span>
-                  </button>
+                  </div>
                 </div>
+
+                {annWa && (
+                  <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                          Nomor WA Tujuan (kosongkan untuk pilih kontak/grup di WA)
+                        </label>
+                        <input
+                          type="tel"
+                          maxLength={24}
+                          value={annWaTarget}
+                          onChange={(e) => setAnnWaTarget(e.target.value)}
+                          placeholder={`Contoh: ${rtWhatsapp || '0812xxxxxxxx'}`}
+                          className="w-full h-9 px-3 text-xs font-mono-num rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                        />
+                      </div>
+                      {waDirectoryOptions.length > 0 && (
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                            Atau Pilih Nomor dari Kontak / Warga
+                          </label>
+                          <select
+                            value=""
+                            onChange={(e) => {
+                              if (e.target.value) setAnnWaTarget(e.target.value);
+                            }}
+                            className="w-full h-9 px-3 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200"
+                          >
+                            <option value="">-- Pilih Nomor Tujuan Cepat --</option>
+                            {waDirectoryOptions.map((opt) => (
+                              <option key={`${opt.label}-${opt.phone}`} value={opt.phone}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      100% gratis tanpa biaya API — langsung membuka WhatsApp resmi (`wa.me`) dengan teks siap kirim &amp; notifikasi push browser gratis.
+                    </p>
+                  </div>
+                )}
+              </form>
+            )}
+
+          {lastPublishedWa && (
+            <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="space-y-0.5 min-w-0">
+                  <div className="text-xs font-bold text-emerald-900 dark:text-emerald-200">
+                    Pengumuman Terbit · Siap Kirim Gratis ke WhatsApp
+                  </div>
+                  <div className="text-xs text-emerald-800 dark:text-emerald-300 truncate">
+                    {lastPublishedWa.title} ·{' '}
+                    {lastPublishedWa.targetPhone
+                      ? `Tujuan: ${lastPublishedWa.targetPhone}`
+                      : 'Pilih kontak atau grup warga langsung di WhatsApp'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setLastPublishedWa(null)}
+                  aria-label="Tutup panel WhatsApp"
+                  className="p-1 rounded-md text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
               </div>
-            </form>
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href={lastPublishedWa.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] whitespace-nowrap leading-none"
+                >
+                  <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {lastPublishedWa.targetPhone
+                      ? `Kirim ke WA (${lastPublishedWa.targetPhone})`
+                      : 'Buka & Kirim ke WhatsApp'}
+                  </span>
+                </a>
+                {lastPublishedWa.targetPhone && (
+                  <a
+                    href={buildWhatsAppLink('', lastPublishedWa.text)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-1.5 h-9 px-3 text-xs font-semibold rounded-lg border border-emerald-300 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40 whitespace-nowrap leading-none"
+                  >
+                    <span>Pilih Grup / Kontak Lain</span>
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleCopyWaMessage('last_published', lastPublishedWa.text)}
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-3 text-xs font-medium rounded-lg border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-900 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100/50 whitespace-nowrap leading-none"
+                >
+                  {copiedWaKey === 'last_published' ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 shrink-0" />
+                      <span>Tersalin</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5 shrink-0" />
+                      <span>Salin Teks WA</span>
+                    </>
+                  )}
+                </button>
+              </div>
+              {waDirectoryOptions.length > 0 && (
+                <div className="pt-2 border-t border-emerald-200/80 dark:border-emerald-900/70 space-y-1.5">
+                  <div className="text-[11px] font-medium text-emerald-900 dark:text-emerald-200">
+                    Kirim Cepat ke Daftar Pengurus &amp; Warga (Gratis via WhatsApp):
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {waDirectoryOptions.slice(0, 8).map((opt) => {
+                      const isSent = Boolean(sentWaTargets[opt.phone]);
+                      return (
+                        <a
+                          key={`quick-${opt.phone}`}
+                          href={buildWhatsAppLink(opt.phone, lastPublishedWa.text)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() =>
+                            setSentWaTargets((prev) => ({ ...prev, [opt.phone]: true }))
+                          }
+                          className={`inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-medium rounded-md border transition-colors ${
+                            isSent
+                              ? 'bg-emerald-700 text-white border-emerald-700'
+                              : 'bg-white dark:bg-slate-900 border-emerald-300 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100/70'
+                          }`}
+                        >
+                          {isSent ? (
+                            <Check className="w-3 h-3 shrink-0" />
+                          ) : (
+                            <MessageCircle className="w-3 h-3 shrink-0" />
+                          )}
+                          <span className="truncate max-w-[180px]">{opt.label}</span>
+                        </a>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
           )}
 
           <div className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -1017,71 +1249,146 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 Belum ada pengumuman diterbitkan.
               </p>
             ) : (
-              announcements.map((ann) => (
-                <article key={ann.id} className="py-4 first:pt-0 last:pb-0 space-y-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400 min-w-0">
-                      <span
-                        className={
-                          ann.priority === 'penting'
-                            ? 'text-red-600 dark:text-red-400 font-semibold'
-                            : 'text-amber-700 dark:text-amber-400 font-medium'
-                        }
-                      >
-                        {PRIORITY_LABEL[ann.priority]}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span>{ann.authorName}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-mono-num">{formatDateTimeID(ann.createdAt)}</span>
+              announcements.map((ann) => {
+                const annWaText = buildAnnouncementWaMessage(ann.title, ann.content, ann.priority);
+                const selectedCardPhone = cardWaTargets[ann.id] ?? '';
+                return (
+                  <article key={ann.id} className="py-4 first:pt-0 last:pb-0 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400 min-w-0">
+                        <span
+                          className={
+                            ann.priority === 'penting'
+                              ? 'text-red-600 dark:text-red-400 font-semibold'
+                              : 'text-amber-700 dark:text-amber-400 font-medium'
+                          }
+                        >
+                          {PRIORITY_LABEL[ann.priority]}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>{ann.authorName}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono-num">{formatDateTimeID(ann.createdAt)}</span>
+                      </div>
+                      {isAdmin && (
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => startEditAnnouncement(ann)}
+                            title="Edit Pengumuman"
+                            className="p-1.5 rounded-md text-slate-400 hover:text-emerald-700 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyItemId === ann.id}
+                            onClick={() => runWithBusy(ann.id, () => onDeleteAnnouncement(ann.id))}
+                            title="Hapus Pengumuman"
+                            className="p-1.5 rounded-md text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
                     </div>
-                    {isAdmin && (
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => startEditAnnouncement(ann)}
-                          title="Edit Pengumuman"
-                          className="p-1.5 rounded-md text-slate-400 hover:text-emerald-700 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    <h3 className="text-base font-semibold text-slate-900 dark:text-slate-50 leading-snug">
+                      {ann.title}
+                    </h3>
+                    <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                      {ann.content}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1 text-xs">
+                      {ann.pushDispatched && (
+                        <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                          <BellRing className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          <span>Notifikasi Push Aktif</span>
+                        </span>
+                      )}
+                      <a
+                        href={buildWhatsAppLink(selectedCardPhone, annWaText)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 hover:underline font-medium"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {selectedCardPhone
+                            ? `Kirim ke WA (${selectedCardPhone})`
+                            : 'Kirim / Bagikan ke WhatsApp'}
+                        </span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setActiveWaChooserId((prev) => (prev === ann.id ? null : ann.id))
+                        }
+                        className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300 hover:text-emerald-700 dark:hover:text-emerald-400 font-medium"
+                      >
+                        <span>Pilih Nomor WA</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyWaMessage(ann.id, annWaText)}
+                        className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
+                      >
+                        {copiedWaKey === ann.id ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                            <span className="text-emerald-700 dark:text-emerald-400">Tersalin</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5 shrink-0" />
+                            <span>Salin Teks</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    {activeWaChooserId === ann.id && (
+                      <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-2">
+                        <input
+                          type="tel"
+                          maxLength={24}
+                          value={selectedCardPhone}
+                          onChange={(e) =>
+                            setCardWaTargets((prev) => ({ ...prev, [ann.id]: e.target.value }))
+                          }
+                          placeholder={`Ketik nomor WA tujuan (mis. ${rtWhatsapp || '0812...'})`}
+                          className="h-8 px-2.5 text-xs font-mono-num rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex-1 min-w-[180px]"
+                        />
+                        {waDirectoryOptions.length > 0 && (
+                          <select
+                            value=""
+                            onChange={(e) => {
+                              if (e.target.value) {
+                                setCardWaTargets((prev) => ({ ...prev, [ann.id]: e.target.value }));
+                              }
+                            }}
+                            className="h-8 px-2.5 text-xs rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 max-w-[220px]"
+                          >
+                            <option value="">-- Pilih Kontak / Warga --</option>
+                            {waDirectoryOptions.map((opt) => (
+                              <option key={`${ann.id}-${opt.label}`} value={opt.phone}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        <a
+                          href={buildWhatsAppLink(selectedCardPhone, annWaText)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center justify-center gap-1 h-8 px-3 text-xs font-semibold rounded-md bg-[#064E3B] text-white hover:bg-[#065F46] whitespace-nowrap"
                         >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyItemId === ann.id}
-                          onClick={() => runWithBusy(ann.id, () => onDeleteAnnouncement(ann.id))}
-                          title="Hapus Pengumuman"
-                          className="p-1.5 rounded-md text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                          <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span>Kirim WA</span>
+                        </a>
                       </div>
                     )}
-                  </div>
-                  <h3 className="text-base font-semibold text-slate-900 dark:text-slate-50 leading-snug">
-                    {ann.title}
-                  </h3>
-                  <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                    {ann.content}
-                  </p>
-                  <div className="flex flex-wrap items-center gap-4 pt-1 text-xs">
-                    {ann.pushDispatched && (
-                      <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-                        <BellRing className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        <span>Notifikasi Push Aktif</span>
-                      </span>
-                    )}
-                    <a
-                      href={buildWhatsAppLink('', `*PENGUMUMAN RESMI ${siteSettings.portalName}*\n${ann.title}\n\n${ann.content}`)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 hover:underline font-medium"
-                    >
-                      <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                      <span>Bagikan ke WhatsApp</span>
-                    </a>
-                  </div>
-                </article>
-              ))
+                  </article>
+                );
+              })
             )}
           </div>
         </div>

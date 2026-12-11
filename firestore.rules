@@ -447,6 +447,23 @@ service cloud.firestore {
       }
     }
 
+    function matchesActiveStaffInvite(data) {
+      return request.auth.token.email is string
+        && data.email == request.auth.token.email.lower()
+        && data.position != 'super_admin'
+        && data.active == true
+        && exists(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower()))
+        && get(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower())).data.active == true
+        && data.position == get(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower())).data.position
+        && data.roleLabel == get(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower())).data.roleLabel
+        && data.division == get(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower())).data.division
+        && (
+          !('accessCode' in get(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower())).data)
+          || get(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower())).data.accessCode == ''
+          || (('activationCode' in data) && data.activationCode == get(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower())).data.accessCode)
+        );
+    }
+
     match /admins/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
@@ -458,30 +475,22 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           isSuperAdmin() ||
-          (
-            isOwner(userId)
-            && request.auth.token.email is string
-            && incoming().email == request.auth.token.email.lower()
-            && incoming().position != 'super_admin'
-            && incoming().active == true
-            && exists(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower()))
-            && get(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower())).data.active == true
-            && incoming().position == get(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower())).data.position
-            && incoming().roleLabel == get(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower())).data.roleLabel
-            && incoming().division == get(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower())).data.division
-            && (
-              !('accessCode' in get(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower())).data)
-              || get(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower())).data.accessCode == ''
-              || (('activationCode' in incoming()) && incoming().activationCode == get(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower())).data.accessCode)
-            )
-          )
+          (isOwner(userId) && matchesActiveStaffInvite(incoming()))
         );
       allow update: if isValidId(userId)
-        && isSuperAdmin()
+        && isVerified()
         && isValidAdminMarker(incoming())
         && incoming().uid == existing().uid
         && incoming().assignedAt == existing().assignedAt
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin() ||
+          (
+            isOwner(userId)
+            && matchesActiveStaffInvite(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'position', 'roleLabel', 'division', 'active', 'activationCode', 'updatedAt'])
+          )
+        );
       allow delete: if isValidId(userId) && isSuperAdmin();
     }
 

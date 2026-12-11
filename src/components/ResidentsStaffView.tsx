@@ -42,7 +42,9 @@ interface ResidentsStaffViewProps {
   isSuperAdmin: boolean;
   isCoreLeadership: boolean;
   staffMarker: StaffMarker | null;
+  pendingInvite?: StaffInvite | null;
   onRequireLogin: () => void;
+  onActivateStaffRole?: (activationCode: string) => Promise<boolean>;
   populationStats: PopulationStats;
   residents: ResidentRecord[];
   staffInvites: StaffInvite[];
@@ -99,7 +101,9 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
   isSuperAdmin,
   isCoreLeadership,
   staffMarker,
+  pendingInvite,
   onRequireLogin,
+  onActivateStaffRole,
   populationStats,
   residents,
   staffInvites,
@@ -145,6 +149,9 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
   const [staffAccessCode, setStaffAccessCode] = useState('');
   const [staffActive, setStaffActive] = useState(true);
   const [busyStaff, setBusyStaff] = useState(false);
+  const [inviteCodeInput, setInviteCodeInput] = useState('');
+  const [activatingInvite, setActivatingInvite] = useState(false);
+  const [inviteError, setInviteError] = useState('');
 
   // Site Settings state
   const [portalName, setPortalName] = useState(siteSettings.portalName);
@@ -508,7 +515,7 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               {isAdmin
-                ? 'Setiap penambahan, pengurangan jiwa, atau mutasi keluar langsung memperbarui statistik kependudukan publik secara real-time.'
+                ? `Akses aktif (${isSuperAdmin ? 'Super Admin & Bendahara' : staffMarker?.roleLabel || 'Pengurus RT'}): Anda dapat menambah, mengedit, mutasi jiwa/pindah, menyinkronkan${isCoreLeadership ? ', dan menghapus' : ''} data kependudukan secara real-time.`
                 : 'Rincian data identitas penduduk hanya dapat diakses oleh Ketua RT, Sekretaris, Bendahara, dan Pengurus Divisi terotorisasi.'}
             </p>
           </div>
@@ -532,19 +539,74 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
         </div>
 
         {!isAdmin ? (
-          <div className="p-6 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-center space-y-3">
+          <div className="p-6 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-center space-y-4">
             <Users className="w-8 h-8 text-emerald-700 dark:text-emerald-400 mx-auto" />
             <p className="text-sm text-slate-600 dark:text-slate-300 max-w-lg mx-auto">
-              Untuk menjaga privasi KK &amp; nomor telepon warga, rincian daftar penduduk hanya tampil untuk akun Pengurus RT 32. Statistik jumlah penduduk di atas selalu terbuka dan sinkron secara real-time.
+              Untuk menjaga privasi KK &amp; nomor telepon warga, rincian daftar penduduk hanya tampil untuk akun Ketua RT, Sekretaris, Bendahara, dan Pengurus RT 32. Statistik jumlah penduduk di atas selalu terbuka dan sinkron secara real-time.
             </p>
-            {!isSignedIn && (
-              <button
-                type="button"
-                onClick={onRequireLogin}
-                className="inline-flex items-center justify-center h-9 px-4 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46]"
+
+            {isSignedIn && pendingInvite && pendingInvite.active && onActivateStaffRole ? (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setInviteError('');
+                  setActivatingInvite(true);
+                  try {
+                    const ok = await onActivateStaffRole(inviteCodeInput.trim());
+                    if (ok) setInviteCodeInput('');
+                  } catch (err) {
+                    setInviteError(
+                      err instanceof Error ? err.message : 'Gagal mengaktifkan akses jabatan pengurus.',
+                    );
+                  } finally {
+                    setActivatingInvite(false);
+                  }
+                }}
+                className="max-w-md mx-auto p-4 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 text-left space-y-2.5"
               >
-                Login Khusus Pengurus RT
-              </button>
+                <div className="text-xs font-semibold text-amber-900 dark:text-amber-200">
+                  Akun Anda Terdaftar sebagai {pendingInvite.roleLabel}
+                </div>
+                <p className="text-xs text-amber-800 dark:text-amber-300">
+                  Aktifkan akses jabatan untuk melihat dan mengubah data kependudukan RT 32 secara real-time.
+                </p>
+                {inviteError && (
+                  <p className="text-xs text-red-600 dark:text-red-400 font-medium">{inviteError}</p>
+                )}
+                {pendingInvite.accessCode && (
+                  <input
+                    type="text"
+                    required
+                    maxLength={32}
+                    value={inviteCodeInput}
+                    onChange={(e) => setInviteCodeInput(e.target.value)}
+                    placeholder="Masukkan kode aktivasi dari Super Admin"
+                    className="w-full h-9 px-3 text-xs font-mono-num rounded-lg bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-800"
+                  />
+                )}
+                <button
+                  type="submit"
+                  disabled={activatingInvite}
+                  className="w-full h-9 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-60"
+                >
+                  {activatingInvite ? 'Mengaktifkan...' : `Aktifkan Akses ${pendingInvite.roleLabel}`}
+                </button>
+              </form>
+            ) : (
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={onRequireLogin}
+                  className="inline-flex items-center justify-center h-9 px-4 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46]"
+                >
+                  {isSignedIn ? 'Ganti / Login Akun Ketua RT & Pengurus' : 'Login Khusus Pengurus RT'}
+                </button>
+                {isSignedIn && (
+                  <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                    Pastikan Anda masuk memakai email Google yang telah didaftarkan Super Admin sebagai Ketua RT atau Pengurus RT.
+                  </p>
+                )}
+              </div>
             )}
           </div>
         ) : (

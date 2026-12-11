@@ -197,6 +197,8 @@ export default function App() {
   const initialAnnouncementSnapRef = useRef(true);
   const initialPanicSnapRef = useRef(true);
   const hasReconciledPopStatsRef = useRef(false);
+  const autoActivatedKeyRef = useRef('');
+  const promptedInviteKeyRef = useRef('');
 
   const pushToast = useCallback(
     (title: string, message: string, variant: ToastNotice['variant'] = 'info') => {
@@ -916,55 +918,126 @@ export default function App() {
     return `Terakhir: ${formatDateTimeID(cloudBackups[0].createdAt)}`;
   }, [cloudBackups]);
 
-  const activateStaffWithInvite = async (currentUser: User, code: string): Promise<boolean> => {
-    const emailLower = currentUser.email?.toLowerCase();
-    if (!emailLower || !currentUser.emailVerified) return false;
-    if (emailLower === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()) return true;
+  const activateStaffWithInvite = useCallback(
+    async (currentUser: User, code: string, silentIfAlreadyActive = false): Promise<boolean> => {
+      const emailLower = currentUser.email?.toLowerCase();
+      if (!emailLower || !currentUser.emailVerified) return false;
+      if (emailLower === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()) return true;
 
-    const invSnap = await getDoc(doc(db, 'staff_invites', emailLower));
-    if (!invSnap.exists()) {
-      throw new Error(
-        `Email ${emailLower} belum terdaftar sebagai Ketua RT, Sekretaris, atau Pengurus Divisi. Hubungi Super Admin (kricakrt32@gmail.com).`,
+      const invSnap = await getDoc(doc(db, 'staff_invites', emailLower));
+      if (!invSnap.exists()) {
+        throw new Error(
+          `Email ${emailLower} belum terdaftar sebagai Ketua RT, Sekretaris, atau Pengurus Divisi. Hubungi Super Admin (kricakrt32@gmail.com).`,
+        );
+      }
+      const invite = invSnap.data() as StaffInvite;
+      if (!invite.active) {
+        throw new Error('Otorisasi jabatan pengurus untuk email ini sedang dinonaktifkan oleh Super Admin.');
+      }
+      const trimmedCode = code.trim();
+      if (invite.accessCode && invite.accessCode !== trimmedCode) {
+        throw new Error('Kode aktivasi jabatan tidak cocok. Minta kode yang benar dari Super Admin.');
+      }
+
+      const adminRef = doc(db, 'admins', currentUser.uid);
+      const existingAdminSnap = await getDoc(adminRef);
+      const resolvedDisplayName = clampText(invite.displayName || currentUser.displayName || 'Pengurus RT 32', 80);
+      const resolvedRoleLabel = clampText(invite.roleLabel, 60);
+      const resolvedDivision = clampText(invite.division, 60);
+
+      if (existingAdminSnap.exists()) {
+        const existingData = existingAdminSnap.data() as StaffMarker;
+        const alreadySynced =
+          existingData.active === true &&
+          existingData.email === emailLower &&
+          existingData.position === invite.position &&
+          existingData.roleLabel === resolvedRoleLabel &&
+          existingData.division === resolvedDivision &&
+          (!invite.accessCode || existingData.activationCode === trimmedCode);
+
+        if (!alreadySynced) {
+          const updatePayload: Record<string, unknown> = {
+            email: emailLower,
+            displayName: resolvedDisplayName,
+            position: invite.position,
+            roleLabel: resolvedRoleLabel,
+            division: resolvedDivision,
+            active: true,
+            updatedAt: serverTimestamp(),
+          };
+          if (invite.accessCode) {
+            updatePayload.activationCode = trimmedCode;
+          }
+          await updateDoc(adminRef, updatePayload);
+        } else if (silentIfAlreadyActive) {
+          return true;
+        }
+      } else {
+        const adminPayload: Record<string, unknown> = {
+          uid: currentUser.uid,
+          email: emailLower,
+          displayName: resolvedDisplayName,
+          position: invite.position,
+          roleLabel: resolvedRoleLabel,
+          division: resolvedDivision,
+          active: true,
+          assignedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+        if (invite.accessCode) {
+          adminPayload.activationCode = trimmedCode;
+        }
+        await setDoc(adminRef, adminPayload);
+      }
+
+      // Ensure public profile role reflects pengurus after /admins/{uid} exists
+      const userRef = doc(db, 'users', currentUser.uid);
+      const uSnap = await getDoc(userRef);
+      if (uSnap.exists() && (uSnap.data() as UserPublic).role !== 'pengurus') {
+        await updateDoc(userRef, { role: 'pengurus', updatedAt: serverTimestamp() });
+      }
+      pushToast('Akses Pengurus Aktif', `Selamat bertugas sebagai ${invite.roleLabel}.`, 'success');
+      return true;
+    },
+    [pushToast],
+  );
+
+  // Auto-activate registered Ketua RT / Pengurus RT invite when no access code is required
+  useEffect(() => {
+    if (!authReady || !user || !user.emailVerified || isSuperAdmin) return;
+    if (!pendingInvite || !pendingInvite.active) return;
+
+    const inviteKey = `${user.uid}:${pendingInvite.email}:${pendingInvite.position}:${pendingInvite.roleLabel}:${pendingInvite.division}:${pendingInvite.accessCode || ''}`;
+
+    if (!pendingInvite.accessCode) {
+      const needsActivation =
+        !staffMarker ||
+        !staffMarker.active ||
+        staffMarker.position !== pendingInvite.position ||
+        staffMarker.roleLabel !== pendingInvite.roleLabel ||
+        staffMarker.division !== pendingInvite.division;
+
+      if (needsActivation && autoActivatedKeyRef.current !== inviteKey) {
+        autoActivatedKeyRef.current = inviteKey;
+        void activateStaffWithInvite(user, '', true).catch((err) => {
+          console.error('Gagal aktivasi otomatis pengurus:', err);
+        });
+      }
+    } else if (!isAdmin && promptedInviteKeyRef.current !== inviteKey) {
+      promptedInviteKeyRef.current = inviteKey;
+      pushToast(
+        'Undangan Jabatan Pengurus Tersedia',
+        `Email Anda terdaftar sebagai ${pendingInvite.roleLabel}. Masukkan kode aktivasi di menu Penduduk atau Akun untuk mengaktifkan akses.`,
+        'info',
       );
     }
-    const invite = invSnap.data() as StaffInvite;
-    if (!invite.active) {
-      throw new Error('Otorisasi jabatan pengurus untuk email ini sedang dinonaktifkan oleh Super Admin.');
-    }
-    if (invite.accessCode && invite.accessCode !== code) {
-      throw new Error('Kode aktivasi jabatan tidak cocok. Minta kode yang benar dari Super Admin.');
-    }
-
-    const adminPayload: Record<string, unknown> = {
-      uid: currentUser.uid,
-      email: emailLower,
-      displayName: clampText(invite.displayName || currentUser.displayName || 'Pengurus RT 32', 80),
-      position: invite.position,
-      roleLabel: clampText(invite.roleLabel, 60),
-      division: clampText(invite.division, 60),
-      active: true,
-      assignedAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    };
-    if (invite.accessCode) {
-      adminPayload.activationCode = code;
-    }
-
-    await setDoc(doc(db, 'admins', currentUser.uid), adminPayload);
-    // Update public profile role after /admins/{uid} exists
-    const userRef = doc(db, 'users', currentUser.uid);
-    const uSnap = await getDoc(userRef);
-    if (uSnap.exists()) {
-      await updateDoc(userRef, { role: 'pengurus', updatedAt: serverTimestamp() });
-    }
-    pushToast('Akses Pengurus Aktif', `Selamat bertugas sebagai ${invite.roleLabel}.`, 'success');
-    return true;
-  };
+  }, [authReady, user, isSuperAdmin, isAdmin, pendingInvite, staffMarker, activateStaffWithInvite, pushToast]);
 
   const handleGoogleLogin = async (mode: LoginMode, activationCode = '') => {
     const cred = await signInWithPopup(auth, googleProvider);
     const signedUser = cred.user;
-    if (signedUser.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase() && signedUser.emailVerified) {
+    const emailLower = signedUser.email?.toLowerCase();
+    if (emailLower === BOOTSTRAP_ADMIN_EMAIL.toLowerCase() && signedUser.emailVerified) {
       pushToast(
         'Super Admin & Bendahara Masuk',
         'Akses penuh kendali seluruh portal RT 32 aktif.',
@@ -976,6 +1049,30 @@ export default function App() {
     if (mode === 'pengurus') {
       await activateStaffWithInvite(signedUser, activationCode);
       return;
+    }
+
+    // Even when logging in from the default Warga tab, auto-activate if email is an active invite without accessCode
+    if (emailLower && signedUser.emailVerified) {
+      try {
+        const invSnap = await getDoc(doc(db, 'staff_invites', emailLower));
+        if (invSnap.exists()) {
+          const invite = invSnap.data() as StaffInvite;
+          if (invite.active && !invite.accessCode) {
+            await activateStaffWithInvite(signedUser, '');
+            return;
+          }
+          if (invite.active && invite.accessCode) {
+            pushToast(
+              `Akun ${invite.roleLabel} Terdeteksi`,
+              'Masukkan kode aktivasi jabatan di menu Akun atau Penduduk untuk membuka akses penuh pengurus.',
+              'info',
+            );
+            return;
+          }
+        }
+      } catch {
+        // Fallback to standard citizen login toast
+      }
     }
 
     pushToast('Berhasil Masuk', `Selamat datang di ${siteSettings.portalName}.`, 'success');
@@ -1231,7 +1328,13 @@ export default function App() {
         updatedAt: serverTimestamp(),
       });
       await recordActivityLog('pengumuman', `Menerbitkan pengumuman: ${data.title}`);
-      pushToast('Pengumuman Terbit', 'Notifikasi push instan dikirim ke warga.', 'success');
+      pushToast(
+        'Pengumuman Terbit',
+        data.dispatchWhatsApp
+          ? 'Notifikasi push aktif & pesan WhatsApp siap dikirim.'
+          : 'Notifikasi push instan dikirim ke warga.',
+        'success',
+      );
       return true;
     } catch (err) {
       reportFirestoreFailure(err, OperationType.CREATE, `announcements/${id}`, 'Gagal Menerbitkan Pengumuman');
@@ -3006,11 +3109,15 @@ export default function App() {
       note = `Pengurangan dibatalkan: ${resident.fullName} (${resident.houseBlock})`;
     }
 
+    const recordedByName = clampText(profile?.displayName || user.displayName || 'Pengurus RT 32', 80);
+
     batch.update(doc(db, 'residents', resident.id), {
       familyMembersCount: nextCount,
       removedMembers: nextRemovedMembers,
       status: nextStatus,
       changeType: nextChange,
+      recordedByUid: user.uid,
+      recordedByName,
       updatedAt: serverTimestamp(),
     });
 
@@ -3022,6 +3129,8 @@ export default function App() {
             removedMembers: nextRemovedMembers,
             status: nextStatus,
             changeType: nextChange,
+            recordedByUid: user.uid,
+            recordedByName,
           }
         : r,
     );
@@ -3527,11 +3636,13 @@ export default function App() {
               isSuperAdmin={isSuperAdmin}
               isSignedIn={Boolean(user)}
               siteSettings={siteSettings}
+              rtWhatsapp={rtWhatsapp}
               populationStats={effectivePopulationStats}
               netCashBalance={netCashBalance}
               announcements={announcements}
               activities={activities}
               contacts={contacts}
+              residents={isAdmin ? residents : []}
               activePanicAlerts={activePanicAlerts}
               openComplaintsCount={openComplaintsCount}
               activePollsCount={activePollsCount}
@@ -3590,7 +3701,9 @@ export default function App() {
               isSuperAdmin={isSuperAdmin}
               isCoreLeadership={isCoreLeadership}
               staffMarker={staffMarker}
+              pendingInvite={pendingInvite}
               onRequireLogin={() => setAuthModalOpen(true)}
+              onActivateStaffRole={handleActivateStaffRole}
               populationStats={effectivePopulationStats}
               residents={residents}
               staffInvites={staffInvites}
