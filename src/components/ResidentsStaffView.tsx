@@ -34,6 +34,7 @@ import { STAFF_POSITION_OPTIONS } from '../data/seedData';
 import { formatDateTimeID } from '../utils/format';
 import { exportResidentsExcel, exportResidentsPDF } from '../utils/exportReports';
 import { compressImageFile } from '../utils/imageUpload';
+import { decodeQrisFromFile, generateQrisDataUrl, parseQrisPayload } from '../utils/qris';
 import heroCommunityImg from '../assets/images/hero_rt32_community_1796786241082.jpg';
 
 interface ResidentsStaffViewProps {
@@ -161,6 +162,13 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
   const [bankAccountName, setBankAccountName] = useState(siteSettings.bankAccountName);
   const [qrisNmid, setQrisNmid] = useState(siteSettings.qrisNmid || '');
   const [qrisImageUrl, setQrisImageUrl] = useState(siteSettings.qrisImageUrl || '');
+  const [qrisPayload, setQrisPayload] = useState(
+    siteSettings.paymentChannelConfigs?.QRIS?.qrisPayload || '',
+  );
+  const [qrisDynamicAmount, setQrisDynamicAmount] = useState(
+    siteSettings.paymentChannelConfigs?.QRIS?.qrisDynamicAmount !== false,
+  );
+  const [qrisHint, setQrisHint] = useState('');
   const [uploadingQrisImg, setUploadingQrisImg] = useState(false);
   const [vaBri, setVaBri] = useState(siteSettings.vaBri || '');
   const [vaBca, setVaBca] = useState(siteSettings.vaBca || '');
@@ -183,6 +191,8 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
     setBankAccountName(siteSettings.bankAccountName);
     setQrisNmid(siteSettings.qrisNmid || '');
     setQrisImageUrl(siteSettings.qrisImageUrl || '');
+    setQrisPayload(siteSettings.paymentChannelConfigs?.QRIS?.qrisPayload || '');
+    setQrisDynamicAmount(siteSettings.paymentChannelConfigs?.QRIS?.qrisDynamicAmount !== false);
     setVaBri(siteSettings.vaBri || '');
     setVaBca(siteSettings.vaBca || '');
     setRatePaket(siteSettings.duesRates.paket_lengkap);
@@ -345,14 +355,31 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     setPhotoError('');
+    setQrisHint('');
     setUploadingQrisImg(true);
     try {
-      const compressed = await compressImageFile(file, {
-        maxWidth: 720,
-        maxHeight: 960,
-        maxChars: 240_000,
-      });
+      const [compressed, decoded] = await Promise.all([
+        compressImageFile(file, {
+          maxWidth: 720,
+          maxHeight: 960,
+          maxChars: 240_000,
+        }),
+        decodeQrisFromFile(file),
+      ]);
       setQrisImageUrl(compressed);
+      if (decoded) {
+        const parsed = parseQrisPayload(decoded);
+        if (parsed.valid) {
+          setQrisPayload(parsed.rawPayload);
+          if (parsed.nmid && (!qrisNmid.trim() || qrisNmid.trim() === 'ID102003200032')) {
+            setQrisNmid(parsed.nmid);
+          }
+          if (parsed.merchantName && (!bankAccountName.trim() || bankAccountName.trim() === 'Kas Resmi RT 32')) {
+            setBankAccountName(parsed.merchantName);
+          }
+          setQrisHint(`Kode QRIS standar BI terbaca (${parsed.merchantName || 'Semua Bank & E-Wallet'}).`);
+        }
+      }
     } catch (err) {
       setPhotoError(err instanceof Error ? err.message : 'Gagal memproses gambar QRIS.');
     } finally {
@@ -364,8 +391,31 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
   const handleSettingsSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setPhotoError('');
+    const cleanPayload = qrisPayload.trim();
+    const parsedQris = cleanPayload ? parseQrisPayload(cleanPayload) : null;
+    if (cleanPayload && !parsedQris?.valid) {
+      setPhotoError('Kode string QRIS tidak valid. Pastikan diawali 000201... dan utuh.');
+      return;
+    }
     setBusySettings(true);
     try {
+      let nextQrisImg = qrisImageUrl.trim();
+      if (!nextQrisImg && parsedQris?.valid) {
+        nextQrisImg = await generateQrisDataUrl(parsedQris.rawPayload, 420);
+      }
+      const nextQrisNmid = qrisNmid.trim() || parsedQris?.nmid || '';
+      const prevQrisCfg = siteSettings.paymentChannelConfigs?.QRIS;
+      const nextPaymentConfigs = {
+        ...(siteSettings.paymentChannelConfigs || {}),
+        QRIS: {
+          accountNumber: nextQrisNmid || 'ID102003200032',
+          accountName: bankAccountName.trim() || parsedQris?.merchantName || 'Kas Resmi RT 32',
+          bankName: prevQrisCfg?.bankName || 'Semua Bank & E-Wallet (Standar BI)',
+          qrisPayload: cleanPayload.slice(0, 1200),
+          qrisDynamicAmount,
+          active: prevQrisCfg?.active !== false,
+        },
+      };
       await onSaveSiteSettings({
         portalName,
         portalTagline,
@@ -376,8 +426,8 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
         logoUrl: logoUrl.trim(),
         rtWhatsapp,
         bankAccountName,
-        qrisNmid,
-        qrisImageUrl: qrisImageUrl.trim(),
+        qrisNmid: nextQrisNmid,
+        qrisImageUrl: nextQrisImg,
         vaBri,
         vaBca,
         duesRates: {
@@ -386,6 +436,7 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
           kebersihan: Number(rateKebersihan) || 35000,
           kas_sosial: Number(rateSosial) || 25000,
         },
+        paymentChannelConfigs: nextPaymentConfigs,
       });
     } finally {
       setBusySettings(false);
@@ -1288,20 +1339,24 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
               </div>
             </div>
 
-            {/* Gambar QRIS Asli Kas RT */}
+            {/* Gambar QRIS Asli Kas RT (Semua Bank & E-Wallet) */}
             <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  Gambar Kode QRIS Asli Kas RT 32 (Untuk Di-Scan Warga)
+                  QRIS Nasional Kas RT 32 (Bisa Scan dari Semua Bank &amp; E-Wallet)
                 </span>
-                {qrisImageUrl && (
+                {(qrisImageUrl || qrisPayload) && (
                   <button
                     type="button"
-                    onClick={() => setQrisImageUrl('')}
+                    onClick={() => {
+                      setQrisImageUrl('');
+                      setQrisPayload('');
+                      setQrisHint('');
+                    }}
                     className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-red-600"
                   >
                     <RotateCcw className="w-3 h-3" />
-                    <span>Hapus QRIS</span>
+                    <span>Reset QRIS</span>
                   </button>
                 )}
               </div>
@@ -1321,7 +1376,7 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
                 <div className="flex-1 min-w-0 space-y-2">
                   <label className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] cursor-pointer whitespace-nowrap">
                     <ImagePlus className="w-3.5 h-3.5 shrink-0" />
-                    <span>{uploadingQrisImg ? 'Mengompres...' : 'Upload Gambar QRIS (JPG/PNG)'}</span>
+                    <span>{uploadingQrisImg ? 'Membaca QRIS...' : 'Upload Gambar QRIS (Bank Mana Saja)'}</span>
                     <input
                       type="file"
                       accept="image/*"
@@ -1337,6 +1392,28 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
                     className="w-full px-3 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
                   />
                 </div>
+              </div>
+              {qrisHint && <p className="text-[11px] text-emerald-700 dark:text-emerald-400">{qrisHint}</p>}
+              <div className="space-y-1.5 pt-1">
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  Kode String QRIS Standar BI (otomatis terisi saat upload foto QRIS, atau tempel manual 000201...)
+                </label>
+                <textarea
+                  rows={2}
+                  value={qrisPayload}
+                  onChange={(e) => setQrisPayload(e.target.value)}
+                  placeholder="00020101021126...5802ID59...6304XXXX"
+                  className="w-full px-3 py-1.5 text-[11px] font-mono-num rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                />
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-700 dark:text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={qrisDynamicAmount}
+                    onChange={(e) => setQrisDynamicAmount(e.target.checked)}
+                    className="rounded border-slate-300 text-emerald-700"
+                  />
+                  <span>Aktifkan QRIS Dinamis (nominal iuran otomatis terisi saat warga scan dari bank mana saja)</span>
+                </label>
               </div>
             </div>
 

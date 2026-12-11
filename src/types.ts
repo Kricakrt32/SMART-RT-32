@@ -92,6 +92,9 @@ export interface DuesPackageMetaItem {
 export interface PaymentChannelConfigItem {
   accountNumber: string;
   accountName?: string;
+  bankName?: string;
+  qrisPayload?: string;
+  qrisDynamicAmount?: boolean;
   active: boolean;
 }
 

@@ -45,6 +45,13 @@ import {
   exportMonthlyFinancePDF,
 } from '../utils/exportReports';
 import { compressImageFile } from '../utils/imageUpload';
+import {
+  buildDynamicQrisPayload,
+  decodeQrisFromFile,
+  decodeQrisFromImageSrc,
+  generateQrisDataUrl,
+  parseQrisPayload,
+} from '../utils/qris';
 import { FinanceCharts } from './FinanceCharts';
 
 interface FinanceViewProps {
@@ -163,12 +170,25 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
   // Payment channel inline editor (works for QRIS, VA BRI, VA BCA, GoPay, OVO, Transfer Bank)
   const [showChannelEditor, setShowChannelEditor] = useState(false);
   const [draftQrisUrl, setDraftQrisUrl] = useState(siteSettings.qrisImageUrl || '');
+  const [draftQrisPayload, setDraftQrisPayload] = useState(
+    siteSettings.paymentChannelConfigs?.QRIS?.qrisPayload || '',
+  );
+  const [draftQrisDynamic, setDraftQrisDynamic] = useState(
+    siteSettings.paymentChannelConfigs?.QRIS?.qrisDynamicAmount !== false,
+  );
   const [draftChannelNumber, setDraftChannelNumber] = useState('');
   const [draftChannelHolder, setDraftChannelHolder] = useState(siteSettings.bankAccountName);
+  const [draftChannelBankName, setDraftChannelBankName] = useState('');
   const [qrisUploadBusy, setQrisUploadBusy] = useState(false);
+  const [qrisDecodeHint, setQrisDecodeHint] = useState('');
   const [channelSaveBusy, setChannelSaveBusy] = useState(false);
   const [channelEditorError, setChannelEditorError] = useState('');
   const [qrisZoomOpen, setQrisZoomOpen] = useState(false);
+  const [qrisAutoAmount, setQrisAutoAmount] = useState(
+    siteSettings.paymentChannelConfigs?.QRIS?.qrisDynamicAmount !== false,
+  );
+  const [decodedFallbackQris, setDecodedFallbackQris] = useState('');
+  const [generatedQrisImage, setGeneratedQrisImage] = useState('');
   const [viewingProofPayment, setViewingProofPayment] = useState<DuesPayment | null>(null);
 
   const [showTxForm, setShowTxForm] = useState(false);
@@ -259,13 +279,26 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
     return METHODS.map((method) => {
       const cfg = cfgs[method];
       let accountNumber = cfg?.accountNumber?.trim() || siteSettings.rtWhatsapp || rtWhatsapp;
-      if (method === 'QRIS') accountNumber = siteSettings.qrisNmid || cfg?.accountNumber?.trim() || 'ID102003200032';
-      else if (method === 'VA BRI') accountNumber = siteSettings.vaBri || cfg?.accountNumber?.trim() || '888320001928374';
-      else if (method === 'VA BCA') accountNumber = siteSettings.vaBca || cfg?.accountNumber?.trim() || '390320001928374';
+      let bankName = cfg?.bankName?.trim() || '';
+      if (method === 'QRIS') {
+        accountNumber = siteSettings.qrisNmid || cfg?.accountNumber?.trim() || 'ID102003200032';
+        bankName = bankName || 'Semua Bank & E-Wallet (Standar BI)';
+      } else if (method === 'VA BRI') {
+        accountNumber = siteSettings.vaBri || cfg?.accountNumber?.trim() || '888320001928374';
+        bankName = bankName || 'Bank BRI';
+      } else if (method === 'VA BCA') {
+        accountNumber = siteSettings.vaBca || cfg?.accountNumber?.trim() || '390320001928374';
+        bankName = bankName || 'Bank BCA';
+      } else if (method === 'Transfer Bank') {
+        bankName = bankName || 'Semua Bank (Mandiri / BNI / BRI / BCA / BSI)';
+      }
       return {
         method,
         accountNumber,
         accountName: cfg?.accountName?.trim() || siteSettings.bankAccountName,
+        bankName,
+        qrisPayload: cfg?.qrisPayload?.trim() || '',
+        qrisDynamicAmount: cfg?.qrisDynamicAmount !== false,
         active: cfg?.active !== false,
       };
     });
@@ -297,12 +330,73 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
   }, [activePaymentChannels, payMethod]);
 
   React.useEffect(() => {
+    const qrisCfg = siteSettings.paymentChannelConfigs?.QRIS;
     setDraftQrisUrl(siteSettings.qrisImageUrl || '');
+    setDraftQrisPayload(qrisCfg?.qrisPayload || '');
+    setDraftQrisDynamic(qrisCfg?.qrisDynamicAmount !== false);
+    setQrisAutoAmount(qrisCfg?.qrisDynamicAmount !== false);
     setDraftChannelNumber(activeChannel?.accountNumber || '');
     setDraftChannelHolder(activeChannel?.accountName || siteSettings.bankAccountName);
-  }, [siteSettings.qrisImageUrl, siteSettings.bankAccountName, activeChannel]);
+    setDraftChannelBankName(activeChannel?.bankName || '');
+    setQrisDecodeHint('');
+  }, [siteSettings.qrisImageUrl, siteSettings.bankAccountName, siteSettings.paymentChannelConfigs, activeChannel]);
 
   const selectedPkg = activeDuesPackages.find((p) => p.value === payCategory) || activeDuesPackages[0];
+
+  // Auto-decode QRIS string jika admin sebelumnya baru mengunggah gambar QRIS saja
+  React.useEffect(() => {
+    const savedPayload = siteSettings.paymentChannelConfigs?.QRIS?.qrisPayload?.trim() || '';
+    if (savedPayload) {
+      setDecodedFallbackQris('');
+      return;
+    }
+    if (!siteSettings.qrisImageUrl) {
+      setDecodedFallbackQris('');
+      return;
+    }
+    let cancelled = false;
+    void decodeQrisFromImageSrc(siteSettings.qrisImageUrl).then((decoded) => {
+      if (cancelled || !decoded) return;
+      if (parseQrisPayload(decoded).valid) {
+        setDecodedFallbackQris(decoded);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [siteSettings.qrisImageUrl, siteSettings.paymentChannelConfigs]);
+
+  const rawQrisPayload =
+    siteSettings.paymentChannelConfigs?.QRIS?.qrisPayload?.trim() || decodedFallbackQris;
+  const parsedQris = useMemo(() => parseQrisPayload(rawQrisPayload), [rawQrisPayload]);
+
+  const effectiveQrisPayload = useMemo(() => {
+    if (!parsedQris.valid) return '';
+    if (qrisAutoAmount) {
+      return buildDynamicQrisPayload(parsedQris.rawPayload, selectedPkg.amount) || parsedQris.rawPayload;
+    }
+    return parsedQris.rawPayload;
+  }, [parsedQris, qrisAutoAmount, selectedPkg.amount]);
+
+  React.useEffect(() => {
+    if (!effectiveQrisPayload) {
+      setGeneratedQrisImage('');
+      return;
+    }
+    let cancelled = false;
+    void generateQrisDataUrl(effectiveQrisPayload, 480)
+      .then((url) => {
+        if (!cancelled) setGeneratedQrisImage(url);
+      })
+      .catch(() => {
+        if (!cancelled) setGeneratedQrisImage('');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [effectiveQrisPayload]);
+
+  const displayQrisImage = generatedQrisImage || siteSettings.qrisImageUrl || '';
 
   const monthTransactions = useMemo(
     () =>
@@ -440,14 +534,43 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     setChannelEditorError('');
+    setQrisDecodeHint('');
     setQrisUploadBusy(true);
     try {
-      const compressed = await compressImageFile(file, {
-        maxWidth: 720,
-        maxHeight: 960,
-        maxChars: 240_000,
-      });
+      const [compressed, decoded] = await Promise.all([
+        compressImageFile(file, {
+          maxWidth: 720,
+          maxHeight: 960,
+          maxChars: 240_000,
+        }),
+        decodeQrisFromFile(file),
+      ]);
       setDraftQrisUrl(compressed);
+      if (decoded) {
+        const info = parseQrisPayload(decoded);
+        if (info.valid) {
+          setDraftQrisPayload(info.rawPayload);
+          if (
+            info.nmid &&
+            (!draftChannelNumber.trim() || draftChannelNumber.trim() === 'ID102003200032')
+          ) {
+            setDraftChannelNumber(info.nmid);
+          }
+          if (
+            info.merchantName &&
+            (!draftChannelHolder.trim() || draftChannelHolder.trim() === 'Kas Resmi RT 32')
+          ) {
+            setDraftChannelHolder(info.merchantName);
+          }
+          setQrisDecodeHint(
+            `Kode QRIS standar BI terbaca otomatis (${info.merchantName || 'Merchant RT 32'}) — siap di-scan dari semua bank & e-wallet.`,
+          );
+        } else {
+          setQrisDecodeHint('Gambar QRIS tersimpan. Tempel kode string QRIS (000201...) bila ingin fitur nominal otomatis.');
+        }
+      } else {
+        setQrisDecodeHint('Gambar QRIS tersimpan. Untuk nominal otomatis di semua bank, pastikan gambar QR tajam atau tempel string 000201...');
+      }
     } catch (err) {
       setChannelEditorError(err instanceof Error ? err.message : 'Gagal memproses gambar QRIS.');
     } finally {
@@ -543,8 +666,19 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
 
   const handleSaveChannel = async () => {
     if (!onSaveSiteSettings || channelSaveBusy) return;
-    const cleanNum = draftChannelNumber.trim();
-    const cleanHolder = draftChannelHolder.trim() || siteSettings.bankAccountName;
+    const cleanPayload = draftQrisPayload.trim();
+    const parsedDraft = cleanPayload ? parseQrisPayload(cleanPayload) : null;
+    if (payMethod === 'QRIS' && cleanPayload && !parsedDraft?.valid) {
+      setChannelEditorError('Kode string QRIS tidak valid. Pastikan diawali 000201... dan disalin utuh beserta checksum akhirnya.');
+      return;
+    }
+
+    const cleanNum =
+      draftChannelNumber.trim() ||
+      (payMethod === 'QRIS' ? parsedDraft?.nmid || siteSettings.qrisNmid || 'ID102003200032' : '');
+    const cleanHolder =
+      draftChannelHolder.trim() ||
+      (payMethod === 'QRIS' ? parsedDraft?.merchantName || siteSettings.bankAccountName : siteSettings.bankAccountName);
     if (!cleanNum) {
       setChannelEditorError('Nomor tujuan / NMID tidak boleh kosong.');
       return;
@@ -552,20 +686,34 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
     setChannelEditorError('');
     setChannelSaveBusy(true);
     try {
+      let nextQrisImageUrl = draftQrisUrl.trim();
+      if (payMethod === 'QRIS' && !nextQrisImageUrl && parsedDraft?.valid) {
+        nextQrisImageUrl = await generateQrisDataUrl(parsedDraft.rawPayload, 420);
+      }
+
+      const nextChannelItem: PaymentChannelConfigItem = {
+        accountNumber: cleanNum.slice(0, 60),
+        accountName: cleanHolder.slice(0, 80),
+        bankName: draftChannelBankName.trim().slice(0, 80),
+        active: true,
+        ...(payMethod === 'QRIS'
+          ? {
+              qrisPayload: cleanPayload.slice(0, 1200),
+              qrisDynamicAmount: draftQrisDynamic,
+            }
+          : {}),
+      };
+
       const nextConfigs: Partial<Record<PaymentMethod, PaymentChannelConfigItem>> = {
         ...(siteSettings.paymentChannelConfigs || {}),
-        [payMethod]: {
-          accountNumber: cleanNum.slice(0, 60),
-          accountName: cleanHolder.slice(0, 80),
-          active: true,
-        },
+        [payMethod]: nextChannelItem,
       };
       const overrides: Partial<Omit<SiteSettings, 'visibility' | 'updatedByName' | 'updatedAt'>> = {
         paymentChannelConfigs: nextConfigs,
       };
       if (payMethod === 'QRIS') {
         overrides.qrisNmid = cleanNum.slice(0, 60);
-        overrides.qrisImageUrl = draftQrisUrl.trim();
+        overrides.qrisImageUrl = nextQrisImageUrl;
         overrides.bankAccountName = cleanHolder.slice(0, 80);
       } else if (payMethod === 'VA BRI') {
         overrides.vaBri = cleanNum.slice(0, 40);
@@ -586,11 +734,14 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
     if (!target) return;
     setChannelSaveBusy(true);
     try {
+      const prevCfg = siteSettings.paymentChannelConfigs?.[method];
       const nextConfigs: Partial<Record<PaymentMethod, PaymentChannelConfigItem>> = {
         ...(siteSettings.paymentChannelConfigs || {}),
         [method]: {
+          ...prevCfg,
           accountNumber: target.accountNumber,
           accountName: target.accountName,
+          bankName: target.bankName,
           active,
         },
       };
@@ -927,7 +1078,11 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                 >
                   {activePaymentChannels.map((c) => (
                     <option key={c.method} value={c.method}>
-                      {c.method}
+                      {c.method === 'QRIS'
+                        ? 'QRIS (Semua Bank & E-Wallet)'
+                        : c.method === 'Transfer Bank' && c.bankName
+                          ? `Transfer Bank · ${c.bankName}`
+                          : c.method}
                     </option>
                   ))}
                 </select>
@@ -935,22 +1090,48 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
             </div>
 
             <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
-              <div className="flex items-center justify-between gap-4">
+              <div className="flex items-start justify-between gap-4">
                 <div className="space-y-1 min-w-0">
-                  <div className="text-xs text-slate-500 dark:text-slate-400">
-                    {payMethod === 'QRIS' ? 'QRIS Resmi Kas RT 32' : `Tujuan ${payMethod}`}
+                  <div className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                    {payMethod === 'QRIS'
+                      ? 'QRIS Nasional · Bisa Scan dari Semua Bank & E-Wallet'
+                      : activeChannel?.bankName
+                        ? `Tujuan ${payMethod} (${activeChannel.bankName})`
+                        : `Tujuan ${payMethod}`}
                   </div>
                   <div className="text-sm font-mono-num font-bold text-slate-900 dark:text-slate-100 break-all">
                     {payMethod === 'QRIS'
-                      ? `NMID: ${activeChannel?.accountNumber || siteSettings.qrisNmid || 'ID102003200032'}`
+                      ? `NMID: ${parsedQris.nmid || activeChannel?.accountNumber || siteSettings.qrisNmid || 'ID102003200032'}`
                       : virtualAccountNumber}
                   </div>
                   <div className="text-xs text-slate-500 dark:text-slate-400">
                     Atas nama:{' '}
                     <span className="font-medium text-slate-700 dark:text-slate-200">
-                      {activeChannel?.accountName || siteSettings.bankAccountName}
+                      {payMethod === 'QRIS'
+                        ? parsedQris.merchantName || activeChannel?.accountName || siteSettings.bankAccountName
+                        : activeChannel?.accountName || siteSettings.bankAccountName}
                     </span>
                   </div>
+                  {payMethod === 'QRIS' && (
+                    <div className="pt-1 space-y-1.5">
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                        Didukung semua m-banking &amp; dompet digital: BCA, BRI, Mandiri, BNI, BSI, SeaBank, Jago, CIMB, GoPay, OVO, DANA, ShopeePay, LinkAja.
+                      </div>
+                      {parsedQris.valid && (
+                        <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={qrisAutoAmount}
+                            onChange={(e) => setQrisAutoAmount(e.target.checked)}
+                            className="rounded border-slate-300 text-emerald-700"
+                          />
+                          <span>
+                            Isi nominal otomatis (<span className="font-mono-num font-semibold">{formatRupiah(selectedPkg.amount)}</span>) saat di-scan
+                          </span>
+                        </label>
+                      )}
+                    </div>
+                  )}
                   {isSuperAdmin && onSaveSiteSettings && (
                     <div className="flex flex-wrap items-center gap-3 pt-1">
                       <button
@@ -976,16 +1157,16 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                   )}
                 </div>
                 {payMethod === 'QRIS' ? (
-                  siteSettings.qrisImageUrl ? (
+                  displayQrisImage ? (
                     <button
                       type="button"
                       onClick={() => setQrisZoomOpen(true)}
-                      title="Perbesar & Unduh QRIS"
+                      title="Perbesar & Unduh QRIS Semua Bank"
                       className="group relative w-24 h-24 rounded-lg bg-white border border-slate-200 p-1 overflow-hidden shrink-0 hover:border-emerald-600 transition-colors"
                     >
                       <img
-                        src={siteSettings.qrisImageUrl}
-                        alt="QRIS Resmi RT 32"
+                        src={displayQrisImage}
+                        alt="QRIS Resmi RT 32 Semua Bank"
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-contain"
                       />
@@ -995,8 +1176,11 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                       </span>
                     </button>
                   ) : (
-                    <div className="p-2.5 rounded-lg bg-white border border-slate-200 text-slate-900 shrink-0 text-center">
-                      <QrCode className="w-12 h-12 mx-auto" />
+                    <div className="w-24 h-24 p-2 rounded-lg bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400 shrink-0 flex flex-col items-center justify-center text-center gap-1">
+                      <QrCode className="w-7 h-7 opacity-60" />
+                      <span className="text-[10px] leading-tight">
+                        {isSuperAdmin ? 'Atur QRIS' : 'Belum diunggah'}
+                      </span>
                     </div>
                   )
                 ) : (
@@ -1021,19 +1205,26 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                     <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
                       Edit Kanal Pembayaran {payMethod} (Real-Time)
                     </span>
-                    {payMethod === 'QRIS' && draftQrisUrl && (
+                    {payMethod === 'QRIS' && (draftQrisUrl || draftQrisPayload) && (
                       <button
                         type="button"
-                        onClick={() => setDraftQrisUrl('')}
+                        onClick={() => {
+                          setDraftQrisUrl('');
+                          setDraftQrisPayload('');
+                          setQrisDecodeHint('');
+                        }}
                         className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-red-600"
                       >
                         <RotateCcw className="w-3 h-3" />
-                        <span>Hapus Gambar QRIS</span>
+                        <span>Reset QRIS</span>
                       </button>
                     )}
                   </div>
                   {channelEditorError && (
                     <p className="text-[11px] text-red-600 dark:text-red-400">{channelEditorError}</p>
+                  )}
+                  {qrisDecodeHint && (
+                    <p className="text-[11px] text-emerald-700 dark:text-emerald-400">{qrisDecodeHint}</p>
                   )}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <input
@@ -1047,16 +1238,25 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                       type="text"
                       value={draftChannelHolder}
                       onChange={(e) => setDraftChannelHolder(e.target.value)}
-                      placeholder="Atas Nama Rekening / Akun"
+                      placeholder="Atas Nama Rekening / Merchant"
                       className="h-8 px-2.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
                     />
                   </div>
+                  {payMethod !== 'QRIS' && (
+                    <input
+                      type="text"
+                      value={draftChannelBankName}
+                      onChange={(e) => setDraftChannelBankName(e.target.value)}
+                      placeholder="Nama Bank / Penyedia (mis. Bank Mandiri / BNI / BRI / BCA / BSI)"
+                      className="w-full h-8 px-2.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                    />
+                  )}
                   {payMethod === 'QRIS' && (
                     <>
                       <div className="flex flex-wrap items-center gap-2">
                         <label className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46] cursor-pointer whitespace-nowrap">
                           <ImagePlus className="w-3.5 h-3.5 shrink-0" />
-                          <span>{qrisUploadBusy ? 'Mengompres...' : 'Pilih Foto QRIS'}</span>
+                          <span>{qrisUploadBusy ? 'Membaca QRIS...' : 'Upload Foto QRIS (Bank Mana Saja)'}</span>
                           <input
                             type="file"
                             accept="image/*"
@@ -1071,6 +1271,27 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                           placeholder="Atau tempel URL gambar QRIS (https://...)"
                           className="flex-1 min-w-[140px] h-8 px-2.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
                         />
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                          Kode String QRIS Standar BI (otomatis terisi dari foto QRIS, atau tempel manual 000201...)
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={draftQrisPayload}
+                          onChange={(e) => setDraftQrisPayload(e.target.value)}
+                          placeholder="00020101021126...5802ID59...6304XXXX (opsional jika hanya upload gambar)"
+                          className="w-full px-2.5 py-1.5 text-[11px] font-mono-num rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                        />
+                        <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-700 dark:text-slate-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={draftQrisDynamic}
+                            onChange={(e) => setDraftQrisDynamic(e.target.checked)}
+                            className="rounded border-slate-300 text-emerald-700"
+                          />
+                          <span>Aktifkan QRIS Dinamis (nominal iuran otomatis terisi di aplikasi semua bank)</span>
+                        </label>
                       </div>
                       {draftQrisUrl && (
                         <img
@@ -1638,8 +1859,8 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
         )}
       </section>
 
-      {/* Modal Perbesar QRIS */}
-      {qrisZoomOpen && siteSettings.qrisImageUrl && (
+      {/* Modal Perbesar QRIS Semua Bank */}
+      {qrisZoomOpen && displayQrisImage && (
         <div
           className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setQrisZoomOpen(false)}
@@ -1654,7 +1875,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                   QRIS Resmi {siteSettings.portalName}
                 </h3>
                 <p className="text-xs font-mono-num text-slate-500 dark:text-slate-400">
-                  NMID: {siteSettings.qrisNmid || 'ID102003200032'} · {siteSettings.bankAccountName}
+                  NMID: {parsedQris.nmid || siteSettings.qrisNmid || 'ID102003200032'} · {parsedQris.merchantName || siteSettings.bankAccountName}
                 </p>
               </div>
               <button
@@ -1666,18 +1887,27 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
+            {parsedQris.valid && qrisAutoAmount && (
+              <div className="px-3 py-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-800 dark:text-emerald-200 flex items-center justify-between">
+                <span>Nominal QRIS Otomatis:</span>
+                <span className="font-mono-num font-bold">{formatRupiah(selectedPkg.amount)}</span>
+              </div>
+            )}
             <div className="p-3 rounded-xl bg-white border border-slate-200 flex items-center justify-center">
               <img
-                src={siteSettings.qrisImageUrl}
-                alt="QRIS Resmi RT 32"
+                src={displayQrisImage}
+                alt="QRIS Resmi RT 32 Semua Bank"
                 referrerPolicy="no-referrer"
-                className="w-full max-h-[60vh] object-contain"
+                className="w-full max-h-[54vh] object-contain"
               />
             </div>
+            <p className="text-[11px] text-center text-slate-500 dark:text-slate-400 leading-relaxed">
+              Scan langsung atau simpan gambar lalu pilih <strong>Upload QR dari Galeri</strong> melalui m-banking bank apa saja (BCA, BRI, Mandiri, BNI, BSI, SeaBank, Jago) maupun GoPay, OVO, DANA &amp; ShopeePay.
+            </p>
             <div className="flex items-center justify-between gap-2">
               <a
-                href={siteSettings.qrisImageUrl}
-                download={`QRIS_${siteSettings.portalName.replace(/\s+/g, '_')}.jpg`}
+                href={displayQrisImage}
+                download={`QRIS_${siteSettings.portalName.replace(/\s+/g, '_')}.png`}
                 className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-4 text-xs font-semibold rounded-lg bg-[#064E3B] text-white hover:bg-[#065F46]"
               >
                 <Download className="w-3.5 h-3.5" />
