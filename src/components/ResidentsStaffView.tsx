@@ -59,12 +59,13 @@ interface ResidentsStaffViewProps {
       phone: string;
       notes: string;
       changeType: ResidentChangeType;
+      cancelReduction?: boolean;
     },
     editingId?: string | null,
   ) => Promise<boolean>;
   onQuickMutateResident: (
     resident: ResidentRecord,
-    action: 'add_member' | 'remove_member' | 'mark_moved' | 'reactivate',
+    action: 'add_member' | 'remove_member' | 'mark_moved' | 'reactivate' | 'cancel_reduction',
   ) => Promise<void>;
   onDeleteResident: (resident: ResidentRecord) => Promise<void>;
   onReconcilePopulationStats?: () => Promise<void>;
@@ -128,6 +129,7 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
   const [resPhone, setResPhone] = useState('');
   const [resNotes, setResNotes] = useState('');
   const [resChangeType, setResChangeType] = useState<ResidentChangeType>('penambahan');
+  const [cancelReduction, setCancelReduction] = useState(false);
   const [resFilterStatus, setResFilterStatus] = useState<'all' | ResidentStatus>('all');
   const [resSearch, setResSearch] = useState('');
   const [busyRes, setBusyRes] = useState(false);
@@ -213,6 +215,7 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
     setResPhone(r.phone || '');
     setResNotes(r.notes || '');
     setResChangeType(r.status === 'aktif' ? 'pembaruan' : 'pengurangan');
+    setCancelReduction(false);
     setShowResForm(true);
   };
 
@@ -227,8 +230,13 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
     setResPhone('');
     setResNotes('');
     setResChangeType('penambahan');
+    setCancelReduction(false);
     setShowResForm(false);
   };
+
+  const editingRemovedCount = editingResId
+    ? Number(residents.find((r) => r.id === editingResId)?.removedMembers) || 0
+    : 0;
 
   const handleResidentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -245,6 +253,7 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
           phone: resPhone,
           notes: resNotes,
           changeType: resStatus !== 'aktif' ? 'pengurangan' : editingResId ? resChangeType : 'penambahan',
+          cancelReduction,
         },
         editingResId,
       );
@@ -616,6 +625,19 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
                   placeholder="Keterangan mutasi / domisili..."
                   className="sm:col-span-2 px-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
                 />
+                {editingResId && editingRemovedCount > 0 && (
+                  <label className="sm:col-span-3 flex items-center gap-2 p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/70 text-xs text-amber-900 dark:text-amber-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={cancelReduction}
+                      onChange={(e) => setCancelReduction(e.target.checked)}
+                      className="rounded border-amber-400 text-amber-600"
+                    />
+                    <span>
+                      Batalkan catatan pengurangan (<span className="font-mono-num font-semibold">-{editingRemovedCount} jiwa</span>) pada KK ini karena tidak jadi pindah/berkurang.
+                    </span>
+                  </label>
+                )}
                 <div className="sm:col-span-3 flex justify-end gap-2">
                   {editingResId && (
                     <button
@@ -750,7 +772,7 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
                           </div>
                         </td>
                         <td className="py-3 px-3 align-middle text-xs whitespace-nowrap">
-                          <span
+                          <div
                             className={`font-semibold ${
                               r.status === 'aktif'
                                 ? 'text-emerald-700 dark:text-emerald-400'
@@ -758,10 +780,34 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
                             }`}
                           >
                             {STATUS_LABEL[r.status]}
-                          </span>
+                          </div>
+                          {(r.removedMembers || 0) > 0 && (
+                            <div className="text-[11px] font-mono-num text-amber-600 dark:text-amber-400 mt-0.5">
+                              Tercatat -{r.removedMembers} jiwa
+                            </div>
+                          )}
                         </td>
                         <td className="py-3 pl-3 align-middle text-right whitespace-nowrap">
                           <div className="inline-flex items-center justify-end gap-1.5">
+                            {(r.removedMembers || 0) > 0 && (
+                              <button
+                                type="button"
+                                disabled={mutatingRowId === r.id}
+                                onClick={async () => {
+                                  setMutatingRowId(r.id);
+                                  try {
+                                    await onQuickMutateResident(r, 'cancel_reduction');
+                                  } finally {
+                                    setMutatingRowId(null);
+                                  }
+                                }}
+                                title="Batalkan pengurangan yang tidak jadi pada KK ini"
+                                className="inline-flex items-center gap-1 h-7 px-2 text-xs font-medium rounded border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                                <span>Batal Kurang</span>
+                              </button>
+                            )}
                             {r.status === 'aktif' ? (
                               <button
                                 type="button"
@@ -792,6 +838,7 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
                                     setMutatingRowId(null);
                                   }
                                 }}
+                                title="Batal pindah & aktifkan kembali"
                                 className="inline-flex items-center gap-1 h-7 px-2.5 text-xs font-medium rounded border border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 disabled:opacity-50"
                               >
                                 <UserCheck className="w-3 h-3" />

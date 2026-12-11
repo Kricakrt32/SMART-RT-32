@@ -2828,6 +2828,7 @@ export default function App() {
       phone: string;
       notes: string;
       changeType: ResidentChangeType;
+      cancelReduction?: boolean;
     },
     editingId?: string | null,
   ): Promise<boolean> => {
@@ -2838,11 +2839,16 @@ export default function App() {
     if (editingId) {
       const prev = residents.find((r) => r.id === editingId);
       const prevRemoved = Number(prev?.removedMembers) || 0;
-      const memberDrop =
-        prev && prev.status === 'aktif' && data.status === 'aktif' && data.familyMembersCount < prev.familyMembersCount
-          ? prev.familyMembersCount - data.familyMembersCount
-          : 0;
-      const nextRemovedMembers = Math.min(200, prevRemoved + memberDrop);
+      let nextRemovedMembers = prevRemoved;
+      if (data.cancelReduction) {
+        nextRemovedMembers = 0;
+      } else if (prev && prev.status === 'aktif' && data.status === 'aktif') {
+        if (data.familyMembersCount < prev.familyMembersCount) {
+          nextRemovedMembers = Math.min(200, prevRemoved + (prev.familyMembersCount - data.familyMembersCount));
+        } else if (data.familyMembersCount > prev.familyMembersCount && prevRemoved > 0) {
+          nextRemovedMembers = Math.max(0, prevRemoved - (data.familyMembersCount - prev.familyMembersCount));
+        }
+      }
 
       batch.update(doc(db, 'residents', editingId), {
         fullName: clampText(data.fullName, 100),
@@ -2881,7 +2887,9 @@ export default function App() {
         nextList,
         data.status !== 'aktif'
           ? `Mutasi ${data.status}: ${data.fullName} (-${data.familyMembersCount} jiwa)`
-          : `Pembaruan: ${data.fullName} (${data.houseBlock})`,
+          : data.cancelReduction
+            ? `Pengurangan dibatalkan: ${data.fullName} (${data.houseBlock})`
+            : `Pembaruan: ${data.fullName} (${data.houseBlock})`,
       );
 
       try {
@@ -2956,7 +2964,7 @@ export default function App() {
 
   const handleQuickMutateResident = async (
     resident: ResidentRecord,
-    action: 'add_member' | 'remove_member' | 'mark_moved' | 'reactivate',
+    action: 'add_member' | 'remove_member' | 'mark_moved' | 'reactivate' | 'cancel_reduction',
   ) => {
     if (!user || !isAdmin) return;
     const batch = writeBatch(db);
@@ -2969,8 +2977,14 @@ export default function App() {
     if (action === 'add_member') {
       if (resident.familyMembersCount >= 30) return;
       nextCount = Math.min(30, resident.familyMembersCount + 1);
-      nextChange = 'penambahan';
-      note = `Penambahan +1 jiwa di ${resident.houseBlock} (${resident.fullName})`;
+      if (nextRemovedMembers > 0) {
+        nextRemovedMembers = Math.max(0, nextRemovedMembers - 1);
+        nextChange = 'pembaruan';
+        note = `Batal pengurangan / +1 jiwa di ${resident.houseBlock} (${resident.fullName})`;
+      } else {
+        nextChange = 'penambahan';
+        note = `Penambahan +1 jiwa di ${resident.houseBlock} (${resident.fullName})`;
+      }
     } else if (action === 'remove_member') {
       if (resident.familyMembersCount <= 1) return;
       nextCount = Math.max(1, resident.familyMembersCount - 1);
@@ -2983,8 +2997,13 @@ export default function App() {
       note = `Pindah keluar: ${resident.fullName} (-${resident.familyMembersCount} jiwa)`;
     } else if (action === 'reactivate') {
       nextStatus = 'aktif';
-      nextChange = 'penambahan';
-      note = `Aktif kembali: ${resident.fullName} (+${resident.familyMembersCount} jiwa)`;
+      nextChange = 'pembaruan';
+      note = `Batal pindah / aktif kembali: ${resident.fullName} (${resident.familyMembersCount} jiwa)`;
+    } else if (action === 'cancel_reduction') {
+      nextRemovedMembers = 0;
+      nextStatus = 'aktif';
+      nextChange = 'pembaruan';
+      note = `Pengurangan dibatalkan: ${resident.fullName} (${resident.houseBlock})`;
     }
 
     batch.update(doc(db, 'residents', resident.id), {
