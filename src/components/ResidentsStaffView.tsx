@@ -41,6 +41,7 @@ interface ResidentsStaffViewProps {
   isAdmin: boolean;
   isSuperAdmin: boolean;
   isCoreLeadership: boolean;
+  canManageResidentsFull?: boolean;
   staffMarker: StaffMarker | null;
   pendingInvite?: StaffInvite | null;
   onRequireLogin: () => void;
@@ -100,6 +101,7 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
   isAdmin,
   isSuperAdmin,
   isCoreLeadership,
+  canManageResidentsFull,
   staffMarker,
   pendingInvite,
   onRequireLogin,
@@ -121,6 +123,8 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
   onSaveSiteSettings,
   onExportSummaryPDF,
 }) => {
+  const canDeleteResidents = canManageResidentsFull ?? isCoreLeadership;
+
   // Resident state
   const [showResForm, setShowResForm] = useState(false);
   const [editingResId, setEditingResId] = useState<string | null>(null);
@@ -417,7 +421,7 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
             Kependudukan Real-Time &amp; Struktur Pengurus RT 32
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
-            Pemantauan penambahan/pengurangan penduduk secara langsung, akun login khusus Ketua RT, Sekretaris &amp; Divisi, serta kendali portal Super Admin.
+            Pemantauan penambahan/pengurangan penduduk secara langsung (Ketua RT, Sekretaris &amp; Koordinator Sosial), akun login khusus Pengurus, serta kendali portal Super Admin.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -521,8 +525,8 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               {isAdmin
-                ? `Akses aktif (${isSuperAdmin ? 'Super Admin & Bendahara' : staffMarker?.roleLabel || 'Pengurus RT'}): Anda dapat menambah, mengedit, mutasi jiwa/pindah, menyinkronkan${isCoreLeadership ? ', dan menghapus' : ''} data kependudukan secara real-time.`
-                : 'Rincian data identitas penduduk hanya dapat diakses oleh Ketua RT, Sekretaris, Bendahara, dan Pengurus Divisi terotorisasi.'}
+                ? `Akses aktif (${isSuperAdmin ? 'Super Admin & Bendahara' : staffMarker?.roleLabel || 'Pengurus RT'}): Anda dapat menambah, mengedit, mutasi jiwa/pindah, menyinkronkan${canDeleteResidents ? ', dan menghapus' : ''} data kependudukan secara real-time.`
+                : 'Rincian data identitas penduduk hanya dapat diakses oleh Ketua RT, Sekretaris, Bendahara, Koordinator Sosial & Kependudukan, serta Pengurus Divisi terotorisasi.'}
             </p>
           </div>
           {isAdmin && (
@@ -548,7 +552,7 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
           <div className="p-6 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-center space-y-4">
             <Users className="w-8 h-8 text-emerald-700 dark:text-emerald-400 mx-auto" />
             <p className="text-sm text-slate-600 dark:text-slate-300 max-w-lg mx-auto">
-              Untuk menjaga privasi KK &amp; nomor telepon warga, rincian daftar penduduk hanya tampil untuk akun Ketua RT, Sekretaris, Bendahara, dan Pengurus RT 32. Statistik jumlah penduduk di atas selalu terbuka dan sinkron secara real-time.
+              Untuk menjaga privasi KK &amp; nomor telepon warga, rincian daftar penduduk hanya tampil untuk akun Ketua RT, Sekretaris, Bendahara, Koordinator Sosial &amp; Kependudukan, serta Pengurus RT 32. Statistik jumlah penduduk di atas selalu terbuka dan sinkron secara real-time.
             </p>
 
             {isSignedIn && pendingInvite && pendingInvite.active && onActivateStaffRole ? (
@@ -925,7 +929,7 @@ export const ResidentsStaffView: React.FC<ResidentsStaffViewProps> = ({
                             >
                               <Pencil className="w-3.5 h-3.5" />
                             </button>
-                            {isCoreLeadership && (
+                            {canDeleteResidents && (
                               <button
                                 type="button"
                                 disabled={mutatingRowId === r.id}

@@ -251,7 +251,7 @@ export const STAFF_POSITION_OPTIONS = [
   { position: 'bendahara', roleLabel: 'Bendahara RT 32', division: 'Keuangan & Iuran' },
   { position: 'divisi_keamanan', roleLabel: 'Koordinator Divisi Keamanan', division: 'Divisi Keamanan & Ronda' },
   { position: 'divisi_kebersihan', roleLabel: 'Koordinator Divisi Kebersihan', division: 'Divisi Kebersihan & Taman' },
-  { position: 'divisi_sosial', roleLabel: 'Koordinator Divisi Sosial', division: 'Divisi Sosial & Kesejahteraan' },
+  { position: 'divisi_sosial', roleLabel: 'Koordinator Divisi Sosial & Kependudukan', division: 'Divisi Sosial, Kesejahteraan & Kependudukan' },
   { position: 'divisi_sarpras', roleLabel: 'Koordinator Divisi Sarpras', division: 'Divisi Sarana & Prasarana' },
   { position: 'divisi_humas', roleLabel: 'Koordinator Divisi Humas', division: 'Divisi Humas & Pemuda' },
 ] as const;

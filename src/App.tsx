@@ -185,6 +185,9 @@ export default function App() {
           staffMarker.position === 'sekretaris' ||
           staffMarker.position === 'bendahara'),
     );
+  const isPopulationManager =
+    isCoreLeadership ||
+    Boolean(staffMarker?.active && staffMarker.position === 'divisi_sosial');
 
   const [pushPermission, setPushPermission] = useState<NotificationPermission>(() =>
     typeof Notification !== 'undefined' ? Notification.permission : 'default',
@@ -3324,7 +3327,7 @@ export default function App() {
   };
 
   const handleDeleteResident = async (resident: ResidentRecord) => {
-    if (!user || !isCoreLeadership) return;
+    if (!user || !isPopulationManager) return;
     const batch = writeBatch(db);
     batch.delete(doc(db, 'residents', resident.id));
     const nextList = residents.filter((r) => r.id !== resident.id);
@@ -3878,6 +3881,7 @@ export default function App() {
               isAdmin={isAdmin}
               isSuperAdmin={isSuperAdmin}
               isCoreLeadership={isCoreLeadership}
+              canManageResidentsFull={isPopulationManager}
               staffMarker={staffMarker}
               pendingInvite={pendingInvite}
               onRequireLogin={() => setAuthModalOpen(true)}

@@ -68,6 +68,13 @@ service cloud.firestore {
       );
     }
 
+    function isPopulationManager() {
+      return isCoreLeadership() || (
+        isActiveStaffAdmin()
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.position == 'divisi_sosial'
+      );
+    }
+
     function isStr(val, minLen, maxLen) {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
@@ -530,7 +537,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'houseBlock', 'kkNumber', 'residentType', 'status', 'familyMembersCount', 'removedMembers', 'phone', 'notes', 'changeType', 'recordedByUid', 'recordedByName', 'updatedAt']);
-      allow delete: if isValidId(residentId) && isCoreLeadership();
+      allow delete: if isValidId(residentId) && isPopulationManager();
     }
 
     match /population_stats/{statId} {
